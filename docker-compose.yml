@@ -1,7 +1,7 @@
 services:
   # Local development only. These credentials are public and must not be reused in production.
   db:
-    image: postgres:15-alpine
+    image: postgres:19-alpine
     container_name: diary-db
     environment:
       POSTGRES_USER: admin
