@@ -51,7 +51,7 @@ Documentation = "https://github.com/1hebread/Locus/blob/main/docs/api.md"
 dev = [
     "pytest>=9.2.0",
     "pytest-asyncio>=1.5.0",
-    "httpx>=0.27.0",
+    "httpx>=0.29.0",
     "aiosqlite>=0.20.0",
 ]
 
