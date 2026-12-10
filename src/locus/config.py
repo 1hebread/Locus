@@ -1,7 +1,10 @@
+import logging
 from functools import lru_cache
 from typing import List
 from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+logger = logging.getLogger(__name__)
 
 
 class Settings(BaseSettings):
@@ -54,6 +57,12 @@ class Settings(BaseSettings):
             ):
                 raise ValueError(
                     "В production-окружении (ENVIRONMENT=production) необходимо задать уникальный стойкий SECRET_KEY длиной не менее 32 символов в .env"
+                )
+            if not (self.ENCRYPTION_KEY or "").strip():
+                logger.warning(
+                    "ENCRYPTION_KEY не задан: ключ шифрования полей БД выводится из SECRET_KEY. "
+                    "Задайте отдельный случайный ENCRYPTION_KEY, иначе утечка SECRET_KEY раскроет "
+                    "зашифрованные поля, а его ротация сделает их нечитаемыми."
                 )
         return self
 

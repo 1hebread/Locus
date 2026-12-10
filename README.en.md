@@ -65,7 +65,7 @@ Fill in `.env`:
 
 - `DATABASE_URL` — PostgreSQL connection string (`postgresql+asyncpg://admin:secret@localhost:5432/diary`).
 - `SECRET_KEY` — application secret used to sign session JWTs (at least 32 characters in production).
-- `ENCRYPTION_KEY` — optional key for encrypting sensitive fields (derived from `SECRET_KEY` when left empty).
+- `ENCRYPTION_KEY` — dedicated random key for encrypting sensitive fields (teacher names/phones, duty roster, class roster). Generate it once: `uv run python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`. When empty, the key is derived from `SECRET_KEY` and production logs a warning: leaking `SECRET_KEY` then exposes the encrypted fields, and rotating it makes them unreadable.
 - `ADMIN_USERNAME` — login of the initial administrator (used when initializing an empty database).
 - `ADMIN_PASSWORD` — password of the initial administrator (at least 8 characters).
 - `PORT` — web server port (default `8010`).
