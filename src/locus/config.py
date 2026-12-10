@@ -10,7 +10,7 @@ class Settings(BaseSettings):
     SECRET_KEY: str = "change-this-to-a-very-secret-random-key-in-production-min-32-chars"
     ENCRYPTION_KEY: str = ""
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 7  # 7 days
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24 * 30  # 30 days
     ADMIN_USERNAME: str = ""
     ADMIN_PASSWORD: str = ""
     ENVIRONMENT: str = "development"
