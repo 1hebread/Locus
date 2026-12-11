@@ -33,7 +33,7 @@ dependencies = [
     "pyjwt>=2.9.0",
     "bcrypt>=4.2.0",
     "greenlet>=3.0.0",
-    "cryptography>=50.0.2",
+    "cryptography>=51.0.1",
     "pywebpush>=2.5.0",
 ]
 
