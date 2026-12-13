@@ -37,8 +37,9 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def validate_production_settings(self) -> "Settings":
-        if self.SECRET_KEY:
-            self.SECRET_KEY = self.SECRET_KEY.strip()
+        # Hosting dashboards keep the quotes, so strip them here (dotenv does it only for .env files)
+        self.SECRET_KEY = self.SECRET_KEY.strip().strip("\"'").strip()
+        self.ENCRYPTION_KEY = self.ENCRYPTION_KEY.strip().strip("\"'").strip()
         # Empty env vars would otherwise override these defaults with ""
         self.VAPID_PUBLIC_KEY = self.VAPID_PUBLIC_KEY.strip().strip("\"'").strip()
         self.VAPID_PRIVATE_KEY = self.VAPID_PRIVATE_KEY.strip().strip("\"'").strip()

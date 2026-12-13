@@ -14,15 +14,21 @@ logger = logging.getLogger(__name__)
 
 
 def _derive_fernet_key(key_str: str) -> bytes:
-    """Derive a valid 32-byte urlsafe base64-encoded Fernet key."""
+    """Return key_str when it already is a valid Fernet key, otherwise derive a valid key from it."""
+    candidate = key_str.encode("utf-8")
     try:
-        raw = base64.urlsafe_b64decode(key_str.encode("utf-8"))
-        if len(raw) == 32:
-            return key_str.encode("utf-8")
-    except Exception:
+        Fernet(candidate)
+        return candidate
+    except ValueError:
         pass
-    digest = hashlib.sha256(key_str.encode("utf-8")).digest()
-    return base64.urlsafe_b64encode(digest)
+    # Standard-alphabet base64 (e.g. `openssl rand -base64 32`) is the same 32 bytes, just not URL-safe.
+    try:
+        raw = base64.b64decode(candidate, validate=True)
+    except ValueError:
+        raw = b""
+    if len(raw) == 32:
+        return base64.urlsafe_b64encode(raw)
+    return base64.urlsafe_b64encode(hashlib.sha256(candidate).digest())
 
 
 @lru_cache(maxsize=4)
