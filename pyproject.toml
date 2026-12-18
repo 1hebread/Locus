@@ -22,7 +22,7 @@ classifiers = [
     "Topic :: Education",
 ]
 dependencies = [
-    "fastapi>=0.165.2",
+    "fastapi>=0.168.1",
     "uvicorn[standard]>=0.56.0",
     "sqlalchemy[asyncio]>=2.1.10",
     "asyncpg>=0.29.0",
