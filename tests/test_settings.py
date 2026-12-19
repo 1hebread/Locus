@@ -117,6 +117,22 @@ async def test_regular_user_can_open_settings(
 
 
 @pytest.mark.asyncio
+async def test_settings_page_shows_version_and_commit(
+    client: AsyncClient,
+    test_user: User,
+    auth_token: str,
+):
+    from locus import __version__, get_commit
+
+    client.cookies.set(settings.COOKIE_NAME, auth_token)
+    res = await client.get("/settings")
+
+    assert res.status_code == 200
+    assert __version__ in res.text
+    assert get_commit() in res.text
+
+
+@pytest.mark.asyncio
 async def test_login_page_defaults_to_system_theme(client: AsyncClient):
     res = await client.get("/login")
 

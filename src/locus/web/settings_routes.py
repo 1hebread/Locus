@@ -5,6 +5,7 @@ from fastapi.responses import HTMLResponse
 from pydantic import BaseModel
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from locus import __version__, get_commit
 from locus.api.deps import get_current_user_web
 from locus.constants import DEFAULT_THEME, VALID_THEMES
 from locus.database import get_db
@@ -31,6 +32,8 @@ async def settings_page(
             "current_user": current_user,
             "active_page": "settings",
             "theme": theme,
+            "app_version": __version__,
+            "app_commit": get_commit(),
         },
     )
 

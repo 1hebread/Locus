@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
 
+from locus import __version__
 from locus.api import api_router
 from locus.attendance_cleanup import run_attendance_cleanup
 from locus.config import get_settings
@@ -70,7 +71,7 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     title="Locus API",
     description="REST API для школьного онлайн-дневника с расписанием и кастомным ДЗ",
-    version="0.1.0",
+    version=__version__,
     docs_url=None if settings.is_production else "/docs",
     redoc_url=None if settings.is_production else "/redoc",
     openapi_url=None if settings.is_production else "/openapi.json",
