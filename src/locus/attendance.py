@@ -270,17 +270,18 @@ async def apply_marks(
             await set_mark(db, target, mark.student_id, mark.status.value, marked_by_id)
 
 
-async def mark_unmarked_present(
+async def mark_unmarked(
     db: AsyncSession,
     target: date,
+    status: AttendanceStatus,
     marked_by_id: int,
 ) -> int:
-    """Set PRESENT for active students who have no mark on the date."""
+    """Set `status` for active students who have no mark on the date."""
     students = await load_students_for_day(db, target)
     statuses = await load_statuses(db, target)
     marked = 0
     for student in students:
         if student.is_active and student.id not in statuses:
-            await set_mark(db, target, student.id, AttendanceStatus.PRESENT.value, marked_by_id)
+            await set_mark(db, target, student.id, status.value, marked_by_id)
             marked += 1
     return marked

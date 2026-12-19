@@ -10,7 +10,7 @@ from locus.attendance import (
     build_day,
     get_active_student,
     mark_date_error,
-    mark_unmarked_present,
+    mark_unmarked,
     sync_roster,
     toggle_mark,
 )
@@ -48,6 +48,16 @@ def _status_option(item: AttendanceStatus) -> dict:
 
 
 ABSENCE_OPTIONS = [_status_option(item) for item in ATTENDANCE_ABSENCE_STATUSES]
+
+FILL_STATUSES = {
+    AttendanceStatus.PRESENT.value,
+    AttendanceStatus.ABSENT_UNKNOWN.value,
+}
+
+FILL_OPTIONS = [
+    _status_option(AttendanceStatus.PRESENT),
+    _status_option(AttendanceStatus.ABSENT_UNKNOWN),
+]
 
 STATUS_OPTIONS = [
     _status_option(AttendanceStatus.PRESENT),
@@ -113,6 +123,7 @@ def _day_context(day) -> dict:
         "day": day,
         "selected_iso": day.date.isoformat(),
         "status_options": STATUS_OPTIONS,
+        "fill_options": FILL_OPTIONS,
         "status_labels": ATTENDANCE_STATUS_LABELS,
         "count_items": COUNT_ITEMS,
         "count_values": _count_values(day),
@@ -234,7 +245,14 @@ async def fill_present(
             detail=date_error,
         )
 
-    await mark_unmarked_present(db, target, current_user.id)
+    status_value = str(form.get("status", AttendanceStatus.PRESENT.value) or "")
+    if status_value not in FILL_STATUSES:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Некорректный статус",
+        )
+
+    await mark_unmarked(db, target, AttendanceStatus(status_value), current_user.id)
     await db.commit()
 
     if request.headers.get("HX-Request") != "true":

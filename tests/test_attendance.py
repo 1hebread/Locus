@@ -412,7 +412,7 @@ async def test_attendance_web_regular_user_read_only(
     assert f"/attendance/{student.id}/mark" not in res.text
     assert "Список класса" not in res.text
     assert "Только просмотр" in res.text
-    assert "Остальные: Был" not in res.text
+    assert "Остальные" not in res.text
 
 
 @pytest.mark.asyncio
@@ -434,7 +434,7 @@ async def test_attendance_web_headman_sees_controls(
     assert "Неизвестно" in res.text
     assert "Ушёл" in res.text
     assert "data-split-menu" in res.text
-    assert "Остальные: Был" in res.text
+    assert "Остальные" in res.text
     assert 'data-attendance-filter="present"' in res.text
     assert 'data-absent-statuses="TRUANT,ABSENT_UNKNOWN,LEFT"' in res.text
 
@@ -538,6 +538,35 @@ async def test_attendance_web_fill_present_htmx_updates_in_place(
     statuses = {record.student_id: record.status for record in records}
     assert statuses[unmarked_id] == "PRESENT"
     assert statuses[absent_id] == "TRUANT"
+
+
+@pytest.mark.asyncio
+async def test_attendance_web_fill_unmarked_unknown_status(
+    client, db_session, headman_user, headman_token, fixed_today
+):
+    unmarked, = await add_students(db_session, "Первый Ученик")
+    unmarked_id = unmarked.id
+    await db_session.commit()
+    set_session_cookie(client, headman_token)
+
+    res = await client.post(
+        "/attendance/fill-present",
+        data={"date": TODAY.isoformat(), "status": "ABSENT_UNKNOWN"},
+        follow_redirects=False,
+    )
+
+    assert res.status_code == 303
+    db_session.expire_all()
+    record = await db_session.scalar(select(AttendanceRecord))
+    assert record.student_id == unmarked_id
+    assert record.status == "ABSENT_UNKNOWN"
+
+    res = await client.post(
+        "/attendance/fill-present",
+        data={"date": TODAY.isoformat(), "status": "SICK"},
+        follow_redirects=False,
+    )
+    assert res.status_code == 400
 
 
 @pytest.mark.asyncio
