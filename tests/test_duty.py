@@ -84,7 +84,7 @@ async def test_duty_page_shows_today_roster(
 
 @pytest.mark.parametrize(
     "status",
-    ["TRUANT", "ABSENT_UNKNOWN", "LEFT", "EXCUSED", "SICK"],
+    ["TRUANT", "ABSENT_UNKNOWN", "RELEASED", "LEFT", "EXCUSED", "SICK"],
 )
 @pytest.mark.asyncio
 async def test_duty_page_greys_out_absent_student_today(

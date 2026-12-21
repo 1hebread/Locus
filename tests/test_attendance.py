@@ -149,7 +149,7 @@ async def test_attendance_api_admin_can_mark(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("status", ["TRUANT", "ABSENT_UNKNOWN", "LEFT"])
+@pytest.mark.parametrize("status", ["TRUANT", "ABSENT_UNKNOWN", "RELEASED", "LEFT"])
 async def test_attendance_api_absence_variants_count_as_absent(
     client, db_session, headman_auth_headers, fixed_today, status
 ):
@@ -432,11 +432,12 @@ async def test_attendance_web_headman_sees_controls(
     assert "Нет — выберите вариант" in res.text
     assert "Прогул" in res.text
     assert "Неизвестно" in res.text
+    assert "Отпустили" in res.text
     assert "Ушёл" in res.text
     assert "data-split-menu" in res.text
     assert "Остальные" in res.text
     assert 'data-attendance-filter="present"' in res.text
-    assert 'data-absent-statuses="TRUANT,ABSENT_UNKNOWN,LEFT"' in res.text
+    assert 'data-absent-statuses="TRUANT,ABSENT_UNKNOWN,RELEASED,LEFT"' in res.text
 
 
 @pytest.mark.asyncio

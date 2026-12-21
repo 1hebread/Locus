@@ -103,6 +103,7 @@ def _count_values(day) -> dict[str, int]:
 ABSENT_REPORT_REASONS = {
     AttendanceStatus.TRUANT.value: "прогул",
     AttendanceStatus.ABSENT_UNKNOWN.value: "неизвестно",
+    AttendanceStatus.RELEASED.value: "отпустили",
     AttendanceStatus.LEFT.value: "ушёл",
     AttendanceStatus.EXCUSED.value: "уважительная причина",
     AttendanceStatus.SICK.value: "болеет",

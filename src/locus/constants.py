@@ -22,6 +22,7 @@ class AttendanceStatus(str, Enum):
     PRESENT = "PRESENT"
     TRUANT = "TRUANT"
     ABSENT_UNKNOWN = "ABSENT_UNKNOWN"
+    RELEASED = "RELEASED"
     LEFT = "LEFT"
     LATE = "LATE"
     EXCUSED = "EXCUSED"
@@ -33,6 +34,7 @@ class AttendanceStatus(str, Enum):
 ATTENDANCE_ABSENCE_STATUSES = (
     AttendanceStatus.TRUANT,
     AttendanceStatus.ABSENT_UNKNOWN,
+    AttendanceStatus.RELEASED,
     AttendanceStatus.LEFT,
 )
 
@@ -46,6 +48,7 @@ ATTENDANCE_STATUS_LABELS = {
     AttendanceStatus.PRESENT.value: "Был",
     AttendanceStatus.TRUANT.value: "Прогул",
     AttendanceStatus.ABSENT_UNKNOWN.value: "Неизвестно",
+    AttendanceStatus.RELEASED.value: "Отпустили",
     AttendanceStatus.LEFT.value: "Ушёл",
     AttendanceStatus.LATE.value: "Опоздал",
     AttendanceStatus.EXCUSED.value: "Уважительная",
@@ -56,6 +59,7 @@ ATTENDANCE_STATUS_SHORT_LABELS = {
     AttendanceStatus.PRESENT.value: "Был",
     AttendanceStatus.TRUANT.value: "Прогул",
     AttendanceStatus.ABSENT_UNKNOWN.value: "Неиз.",
+    AttendanceStatus.RELEASED.value: "Отпуст.",
     AttendanceStatus.LEFT.value: "Ушёл",
     AttendanceStatus.LATE.value: "Опозд.",
     AttendanceStatus.EXCUSED.value: "Уваж.",
