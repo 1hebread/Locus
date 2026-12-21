@@ -1,10 +1,15 @@
-from fastapi import APIRouter, Depends, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from locus.api.deps import get_current_admin_web, get_current_user_web
 from locus.database import get_db
-from locus.duty import load_duty_days, set_duty_text
+from locus.duty import (
+    load_active_students,
+    load_duty_days,
+    set_duty_students,
+    unknown_student_ids,
+)
 from locus.models.user import User
 from locus.templates_config import templates
 
@@ -23,21 +28,40 @@ async def duty_page(
         context={
             "current_user": current_user,
             "active_page": "duty",
-            "days": await load_duty_days(db, current_user),
+            "days": await load_duty_days(db),
+            "students": await load_active_students(db) if current_user.is_admin else [],
         },
     )
 
 
-@router.post("")
-async def save_duty(
+@router.post("/{day_of_week}")
+async def save_duty_day(
     request: Request,
+    day_of_week: int = Path(ge=1, le=7),
     current_user: User = Depends(get_current_admin_web),
     db: AsyncSession = Depends(get_db),
 ):
-    form = await request.form()
-    for day_num in range(1, 7):
-        text = str(form.get(f"day_{day_num}", "") or "").strip()
-        await set_duty_text(db, day_num, text)
-    await db.commit()
+    if day_of_week == 7:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Нельзя назначить дежурных на воскресенье",
+        )
 
+    form = await request.form()
+    try:
+        student_ids = [int(value) for value in form.getlist("student_ids")]
+    except ValueError:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Некорректный ученик",
+        )
+
+    if await unknown_student_ids(db, student_ids):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Ученик не найден",
+        )
+
+    await set_duty_students(db, day_of_week, student_ids)
+    await db.commit()
     return RedirectResponse(url="/duty", status_code=status.HTTP_303_SEE_OTHER)

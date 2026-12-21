@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Iterable
 
-from sqlalchemy import or_, select
+from sqlalchemy import delete, or_, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -12,6 +12,7 @@ from locus.constants import (
     get_current_date,
 )
 from locus.models.attendance import AttendanceRecord
+from locus.models.duty_entry import DutyEntry
 from locus.models.student import Student
 from locus.models.vacation import Vacation
 from locus.schemas.attendance import (
@@ -67,9 +68,15 @@ async def sync_roster(db: AsyncSession, text: str) -> None:
         else:
             db.add(Student(full_name=name))
 
+    archived_ids = []
     for name, student in existing.items():
         if name not in names:
             student.is_active = False
+            archived_ids.append(student.id)
+
+    # Removed students also drop out of the duty roster
+    if archived_ids:
+        await db.execute(delete(DutyEntry).where(DutyEntry.student_id.in_(archived_ids)))
 
 
 async def find_vacation(db: AsyncSession, target: date) -> Vacation | None:

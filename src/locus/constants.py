@@ -36,6 +36,12 @@ ATTENDANCE_ABSENCE_STATUSES = (
     AttendanceStatus.LEFT,
 )
 
+# Every status meaning the student is not at school (greyed out in the duty roster)
+ATTENDANCE_MISSING_STATUSES = ATTENDANCE_ABSENCE_STATUSES + (
+    AttendanceStatus.EXCUSED,
+    AttendanceStatus.SICK,
+)
+
 ATTENDANCE_STATUS_LABELS = {
     AttendanceStatus.PRESENT.value: "Был",
     AttendanceStatus.TRUANT.value: "Прогул",
