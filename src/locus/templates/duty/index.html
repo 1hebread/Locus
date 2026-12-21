@@ -23,7 +23,7 @@
           {% if day.relative_label %}
           <span class="inline-flex items-center px-2 py-0.5 rounded-full border text-[10px] font-semibold {% if day.is_today %}bg-accent/15 text-accent-ink border-accent-line/30{% else %}bg-surface-card text-fg-subtle border-edge{% endif %}">{{ day.relative_label }}</span>
           {% endif %}
-          {% if current_user.is_admin %}
+          {% if current_user.is_headman or current_user.is_admin %}
           <button onclick="openModal('edit-duty-{{ day.day_of_week }}')"
                   title="Изменить дежурных"
                   aria-label="Изменить дежурных на {{ day.name }}"
@@ -55,7 +55,7 @@
 {% endblock %}
 
 {% block modals %}
-{% if current_user.is_admin %}
+{% if current_user.is_headman or current_user.is_admin %}
 {% for day in days %}
 {% set assigned = day.entries | map(attribute='student_id') | list %}
 <div id="edit-duty-{{ day.day_of_week }}" data-modal class="fixed inset-0 z-50 hidden items-end sm:items-center justify-center p-0 sm:p-4">

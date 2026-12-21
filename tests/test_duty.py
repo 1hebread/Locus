@@ -255,6 +255,29 @@ async def test_admin_saves_duty_day(
 
 
 @pytest.mark.asyncio
+async def test_headman_saves_duty_day(
+    client: AsyncClient,
+    headman_user: User,
+    headman_token: str,
+    db_session: AsyncSession,
+):
+    (student,) = await add_students(db_session, "Иванов Иван")
+    client.cookies.set(settings.COOKIE_NAME, headman_token)
+
+    page = await client.get("/duty")
+    assert page.status_code == 200
+    assert f'value="{student.id}"' in page.text
+
+    res = await client.post(
+        "/duty/2", data={"student_ids": [str(student.id)]}, follow_redirects=False
+    )
+    assert res.status_code == 303
+
+    rows = (await db_session.execute(select(DutyEntry))).scalars().all()
+    assert [(row.day_of_week, row.student_id) for row in rows] == [(2, student.id)]
+
+
+@pytest.mark.asyncio
 async def test_duty_web_rejects_unknown_and_sunday(
     client: AsyncClient,
     test_user: User,
@@ -366,6 +389,24 @@ async def test_api_admin_replaces_duty_day(
 
     rows = (await db_session.execute(select(DutyEntry))).scalars().all()
     assert rows == []
+
+
+@pytest.mark.asyncio
+async def test_api_headman_replaces_duty_day(
+    client: AsyncClient,
+    headman_user: User,
+    headman_auth_headers: dict,
+    db_session: AsyncSession,
+):
+    (student,) = await add_students(db_session, "Иванов Иван")
+    res = await client.put(
+        "/api/v1/duty/4",
+        json={"student_ids": [student.id]},
+        headers=headman_auth_headers,
+    )
+
+    assert res.status_code == 200
+    assert [entry["student_id"] for entry in res.json()["entries"]] == [student.id]
 
 
 @pytest.mark.asyncio

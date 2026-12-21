@@ -2,7 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Request, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from locus.api.deps import get_current_admin_web, get_current_user_web
+from locus.api.deps import get_current_headman_web, get_current_user_web
 from locus.database import get_db
 from locus.duty import (
     load_active_students,
@@ -29,7 +29,11 @@ async def duty_page(
             "current_user": current_user,
             "active_page": "duty",
             "days": await load_duty_days(db),
-            "students": await load_active_students(db) if current_user.is_admin else [],
+            "students": (
+                await load_active_students(db)
+                if current_user.is_headman or current_user.is_admin
+                else []
+            ),
         },
     )
 
@@ -38,7 +42,7 @@ async def duty_page(
 async def save_duty_day(
     request: Request,
     day_of_week: int = Path(ge=1, le=7),
-    current_user: User = Depends(get_current_admin_web),
+    current_user: User = Depends(get_current_headman_web),
     db: AsyncSession = Depends(get_db),
 ):
     if day_of_week == 7:
