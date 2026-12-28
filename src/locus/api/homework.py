@@ -82,8 +82,6 @@ async def list_homework(
                 HomeworkCompletion.status != HomeworkStatus.DONE.value,
             )
         )
-    elif status_filter == HomeworkStatus.IN_PROGRESS:
-        stmt = stmt.where(HomeworkCompletion.status == HomeworkStatus.IN_PROGRESS.value)
 
     if subject_id is not None:
         stmt = stmt.where(Homework.subject_id == subject_id)

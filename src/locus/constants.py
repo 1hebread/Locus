@@ -14,7 +14,6 @@ class WeekType(str, Enum):
 
 class HomeworkStatus(str, Enum):
     TODO = "TODO"
-    IN_PROGRESS = "IN_PROGRESS"
     DONE = "DONE"
 
 

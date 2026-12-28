@@ -148,7 +148,7 @@ curl -H "Authorization: Bearer $KEY" "https://example.com/api/v1/schedule?day_of
 
 | Параметр | Тип | Описание |
 |----------|-----|----------|
-| `status` | `TODO` / `IN_PROGRESS` / `DONE` | персональный статус |
+| `status` | `TODO` / `DONE` | персональный статус |
 | `subject_id` | int | предмет |
 | `due_date` | `YYYY-MM-DD` | ровно на дату |
 | `due_from`, `due_to` | `YYYY-MM-DD` | диапазон сдачи |
