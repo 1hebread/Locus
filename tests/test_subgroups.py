@@ -1,4 +1,6 @@
 from datetime import date
+import re
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -1807,17 +1809,14 @@ async def test_admin_subgroup_with_gender_and_user_gender_display_hidden(
     assert f'id="lesson-card-{l_tech_boys.id}"' in r_student.text
     assert f'id="lesson-card-{l_tech_girls.id}"' not in r_student.text
 
-    # User's gender must NOT be displayed in header, only subgroup:
-    # "1 подгруппа" is present, but gender pill is absent
+    # Users see only their subgroup in the header, not the gender subgroup
     assert "1 подгруппа" in r_student.text
-    # Check that Мальчики is not in user profile header badge
-    assert '<div class="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-cyan-500/10' not in r_student.text
+    assert not re.search(r"<(?!option\b)[a-zA-Z][^>]*>\s*Мальчики\s*</", r_student.text)
 
-    # Homework page: gender pill absent for regular student
     r_hw_student = await client.get("/homework", headers=headers_student)
     assert r_hw_student.status_code == 200
     assert "1 подгруппа" in r_hw_student.text
-    assert '<span class="inline-flex items-center gap-1 px-3 py-1 rounded-xl bg-cyan-500/10' not in r_hw_student.text
+    assert not re.search(r"<(?!option\b)[a-zA-Z][^>]*>\s*Мальчики\s*</", r_hw_student.text)
 
 
 

@@ -1,3 +1,5 @@
+import re
+
 import pytest
 from httpx import AsyncClient
 from sqlalchemy import select
@@ -76,15 +78,21 @@ async def test_dashboard_labels_yesterday_today_tomorrow(
 
     res = await client.get("/")
     assert res.status_code == 200
-    assert "Вчера" in res.text
-    assert "Сегодня" in res.text
-    assert "Завтра" in res.text
-    # Both the desktop and mobile day headers carry the label.
-    assert res.text.count("Сегодня") == 2
+    desktop, mobile = res.text.split('id="desktop-dashboard-content"', 1)[1].split(
+        'id="mobile-week-view"', 1
+    )
+    for part in (desktop, mobile):
+        assert "Вчера" in part
+        assert "Сегодня" in part
+        assert "Завтра" in part
 
     adjacent_day = await client.get("/?date=2026-10-21")
     assert adjacent_day.status_code == 200
-    assert adjacent_day.text.count("Вчера") == 2
+    desktop_day, mobile_day = adjacent_day.text.split(
+        'id="desktop-dashboard-content"', 1
+    )[1].split('id="mobile-week-view"', 1)
+    assert "Вчера" in desktop_day
+    assert "Вчера" in mobile_day
 
     # A different week has no neighboring days relative to today.
     other_week = await client.get("/?date=2026-11-05")
@@ -338,9 +346,15 @@ async def test_homework_page_filter_counts_and_due_labels(
 
     res = await client.get("/homework")
     assert res.status_code == 200
-    assert 'id="hw-count-all" class="font-bold opacity-60">2</span>' in res.text
-    assert 'id="hw-count-todo" class="font-bold opacity-60">1</span>' in res.text
-    assert 'id="hw-count-done" class="font-bold opacity-60">1</span>' in res.text
+
+    def count_of(html: str, element_id: str) -> str:
+        match = re.search(rf'id="{element_id}"[^>]*>(\d+)<', html)
+        assert match, f"no counter {element_id}"
+        return match.group(1)
+
+    assert count_of(res.text, "hw-count-all") == "2"
+    assert count_of(res.text, "hw-count-todo") == "1"
+    assert count_of(res.text, "hw-count-done") == "1"
     assert 'data-copy-line="Алгебра: Задача на сегодня"' in res.text
     assert 'data-copy-title="Задача на сегодня"' in res.text
     assert "Сегодня" in res.text
@@ -353,8 +367,12 @@ async def test_homework_page_filter_counts_and_due_labels(
     # Toggling refreshes the counters in place via htmx OOB swaps
     toggled = await client.post(f"/homework/{todo.id}/toggle")
     assert toggled.status_code == 200
-    assert 'id="hw-count-todo" hx-swap-oob="outerHTML" class="font-bold opacity-60">0</span>' in toggled.text
-    assert 'id="hw-count-done" hx-swap-oob="outerHTML" class="font-bold opacity-60">2</span>' in toggled.text
+    assert count_of(toggled.text, "hw-count-todo") == "0"
+    assert count_of(toggled.text, "hw-count-done") == "2"
+    for element_id in ("hw-count-todo", "hw-count-done"):
+        tag = re.search(rf'<[^>]*id="{element_id}"[^>]*>', toggled.text)
+        assert tag is not None
+        assert 'hx-swap-oob="outerHTML"' in tag.group(0)
 
 
 @pytest.mark.asyncio
@@ -456,10 +474,11 @@ async def test_homework_page_offers_next_lesson_quick_action(
     assert "29 октября в 08:30" in res.text
 
     # The quick-action button must be visible (must not have the 'hidden' utility class)
-    import re
-    btn_match = re.search(r'<button[^>]*data-next-lesson-btn[^>]*class="([^"]*)"', res.text)
-    assert btn_match is not None
-    assert "hidden" not in btn_match.group(1).split()
+    btn_tag = re.search(r"<button[^>]*data-next-lesson-btn[^>]*>", res.text)
+    assert btn_tag is not None
+    btn_class = re.search(r'class="([^"]*)"', btn_tag.group(0))
+    assert btn_class is not None
+    assert "hidden" not in btn_class.group(1).split()
 
 
 @pytest.mark.asyncio

@@ -11,8 +11,11 @@ settings = get_settings()
 
 
 def checked_theme(html: str) -> str | None:
-    match = re.search(r'value="([\w-]+)" class="sr-only" data-theme-choice\s+checked', html)
-    return match.group(1) if match else None
+    for tag in re.findall(r"<input[^>]*data-theme-choice[^>]*>", html):
+        if re.search(r"(?<![\w-])checked(?![\w-])", tag):
+            match = re.search(r'value="([\w-]+)"', tag)
+            return match.group(1) if match else None
+    return None
 
 
 @pytest.mark.asyncio

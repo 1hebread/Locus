@@ -8,9 +8,14 @@ os.environ["VAPID_PRIVATE_KEY"] = ""
 os.environ["SIX_DAY_WEEK"] = "true"
 os.environ["SEVEN_DAY_WEEK"] = "false"
 
+import bcrypt
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
+
+# Test-only: production bcrypt cost (rounds=12) dominates the suite runtime.
+_bcrypt_gensalt = bcrypt.gensalt
+bcrypt.gensalt = lambda rounds=12, prefix=b"2b": _bcrypt_gensalt(rounds=4, prefix=prefix)
 from sqlalchemy import event
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
@@ -25,6 +30,10 @@ from locus.main import app
 from locus.models.subject import Subject
 from locus.models.user import User
 from locus.security import create_access_token, get_password_fingerprint, hash_password
+import locus.security as security_module
+
+# Dummy hash used for unknown-user logins in production is cost 12; use a cheap one in tests.
+security_module.DUMMY_BCRYPT_HASH = hash_password("dummy")
 
 # Test database using in-memory SQLite
 TEST_DATABASE_URL = "sqlite+aiosqlite:///:memory:"

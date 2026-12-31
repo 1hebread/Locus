@@ -41,12 +41,14 @@ def assign(db_session: AsyncSession, day_of_week: int, *students: Student) -> No
 
 def entry_class(html: str, full_name: str) -> str:
     """Class attribute of the duty entry line showing `full_name`."""
-    match = re.search(
-        rf'<li class="([^"]*)">[^<]*<span class="truncate">{re.escape(full_name)}</span>',
-        html,
-    )
-    assert match, f"no duty entry for {full_name}"
-    return match.group(1)
+    for tag in re.finditer(r"<li(?=[\s>])[^>]*>.*?</li>", html, re.S):
+        if not re.search(rf">\s*{re.escape(full_name)}\s*<", tag.group(0)):
+            continue
+        opening = re.match(r"<li[^>]*>", tag.group(0))
+        match = re.search(r'class="([^"]*)"', opening.group(0))
+        if match:
+            return match.group(1)
+    raise AssertionError(f"no duty entry for {full_name}")
 
 
 @pytest.mark.asyncio
@@ -79,7 +81,9 @@ async def test_duty_page_shows_today_roster(
     assert "Завтра" in res.text
     # The old "you are on duty today" green marker is gone
     assert "text-accent-ink font-semibold" not in res.text
-    assert entry_class(res.text, "Иванов Иван") == "flex items-center gap-2 text-sm truncate text-fg-soft"
+    class_tokens = entry_class(res.text, "Иванов Иван").split()
+    assert "text-fg-soft" in class_tokens
+    assert "text-fg-faint" not in class_tokens
 
 
 @pytest.mark.parametrize(
