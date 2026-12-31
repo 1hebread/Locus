@@ -790,6 +790,7 @@ async def _render_config(
     saved: bool = False,
     reset: bool = False,
     status_code: int = status.HTTP_200_OK,
+    partial: bool = False,
 ):
     instance_settings = await load_instance_settings(db)
     stored_keys = await stored_setting_keys(db)
@@ -797,7 +798,7 @@ async def _render_config(
     cfg = get_settings()
     return templates.TemplateResponse(
         request=request,
-        name="admin/settings.html",
+        name="admin/_settings_forms.html" if partial else "admin/settings.html",
         context={
             "current_user": current_user,
             "active_page": "admin_settings",
@@ -848,6 +849,7 @@ async def save_config(
     current_user: User = Depends(get_current_admin_web),
     db: AsyncSession = Depends(get_db),
 ):
+    is_hx = request.headers.get("HX-Request") == "true"
     current = await load_instance_settings(db)
     if section == "week":
         if seven_day_week and not six_day_week:
@@ -859,7 +861,8 @@ async def save_config(
                 six_day_value=six_day_week,
                 seven_day_value=seven_day_week,
                 error=SEVEN_DAY_REQUIRES_SIX_DAY,
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=status.HTTP_200_OK if is_hx else status.HTTP_400_BAD_REQUEST,
+                partial=is_hx,
             )
         InstanceSettings(
             timezone=current.timezone,
@@ -870,6 +873,8 @@ async def save_config(
             db,
             {"six_day_week": six_day_week, "seven_day_week": seven_day_week},
         )
+        if is_hx:
+            return await _render_config(request, db, current_user, saved=True, partial=True)
         return RedirectResponse(
             url="/admin/settings?saved=1",
             status_code=status.HTTP_303_SEE_OTHER,
@@ -885,7 +890,8 @@ async def save_config(
             six_day_value=current.six_day_week,
             seven_day_value=current.seven_day_week,
             error=error,
-            status_code=status.HTTP_400_BAD_REQUEST,
+            status_code=status.HTTP_200_OK if is_hx else status.HTTP_400_BAD_REQUEST,
+            partial=is_hx,
         )
     InstanceSettings(
         timezone=clean,
@@ -893,6 +899,8 @@ async def save_config(
         seven_day_week=current.seven_day_week,
     )
     await save_instance_settings(db, {"timezone": clean})
+    if is_hx:
+        return await _render_config(request, db, current_user, saved=True, partial=True)
     return RedirectResponse(
         url="/admin/settings?saved=1",
         status_code=status.HTTP_303_SEE_OTHER,
@@ -901,12 +909,15 @@ async def save_config(
 
 @router.post("/settings/reset/{key}")
 async def reset_config_setting(
+    request: Request,
     key: str,
     current_user: User = Depends(get_current_admin_web),
     db: AsyncSession = Depends(get_db),
 ):
     if key in InstanceSettings.model_fields:
         await reset_instance_setting(db, key)
+    if request.headers.get("HX-Request") == "true":
+        return await _render_config(request, db, current_user, reset=True, partial=True)
     return RedirectResponse(
         url="/admin/settings?reset=1",
         status_code=status.HTTP_303_SEE_OTHER,

@@ -9,104 +9,7 @@
     <p class="text-xs sm:text-sm text-fg-subtle mt-0.5">Настройки всего инстанса — действуют для всех пользователей</p>
   </div>
 
-  {% if error %}
-  <div class="p-3.5 rounded-xl bg-danger-soft/40 border border-danger-edge/60 text-danger-ink-soft text-xs sm:text-sm">
-    {{ error }}
-  </div>
-  {% endif %}
-
-  {% if saved %}
-  <div class="p-3.5 rounded-xl bg-accent/10 border border-accent/20 text-accent-ink-hover text-xs sm:text-sm">
-    Сохранено.
-  </div>
-  {% endif %}
-
-  {% if reset %}
-  <div class="p-3.5 rounded-xl bg-accent/10 border border-accent/20 text-accent-ink-hover text-xs sm:text-sm">
-    Сброшено к значению по умолчанию.
-  </div>
-  {% endif %}
-
-  <form method="post" action="/admin/settings" class="p-4 sm:p-5 rounded-2xl bg-surface-raised border border-edge/90 shadow-card">
-    <input type="hidden" name="section" value="timezone">
-    <h2 class="font-bold text-fg text-sm sm:text-base">Часовой пояс</h2>
-
-    <div class="mt-2.5">
-      <label for="timezone" class="block text-xs font-medium text-fg-muted mb-1.5">Часовой пояс</label>
-      <input type="text" id="timezone" name="timezone" value="{{ timezone }}" required
-             autocomplete="off" placeholder="Asia/Almaty"
-             class="w-full h-10 bg-surface-card border border-edge-strong/80 rounded-xl px-3.5 text-sm text-fg focus:outline-none focus:ring-1 focus:ring-accent-line placeholder-fg-faint transition">
-      <p class="text-xs text-fg-faint mt-1">
-        Влияет на «сегодня», очистку старых записей и подсветку текущего урока.
-        У зон вида <span class="font-mono">Etc/GMT±N</span> знак обратный:
-        <span class="font-mono">Etc/GMT-12</span> — это UTC+12, для UTC−12 нужна <span class="font-mono">Etc/GMT+12</span>.
-        {% if timezone_stored %}
-        По умолчанию из env: {{ default_timezone }}.
-        {% else %}
-        Сейчас действует значение по умолчанию из env: {{ default_timezone }}.
-        {% endif %}
-      </p>
-    </div>
-
-    <div class="mt-2.5 flex flex-wrap items-center gap-2">
-      <button type="submit"
-              class="h-10 inline-flex items-center justify-center bg-accent hover:bg-accent-hover active:scale-95 text-on-accent px-5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-accent/20 transition">
-        Сохранить
-      </button>
-      {% if timezone_stored %}
-      <button type="submit" formaction="/admin/settings/reset/timezone" formmethod="post" formnovalidate
-              class="h-10 inline-flex items-center justify-center px-4 rounded-xl text-xs sm:text-sm font-semibold text-fg-subtle hover:text-fg hover:bg-surface-strong border border-edge transition">
-        Сбросить
-      </button>
-      {% endif %}
-    </div>
-  </form>
-
-  <form method="post" action="/admin/settings" class="p-4 sm:p-5 rounded-2xl bg-surface-raised border border-edge/90 shadow-card">
-    <input type="hidden" name="section" value="week">
-    <h2 class="font-bold text-fg text-sm sm:text-base">Учебная неделя</h2>
-
-    <div class="mt-3 space-y-3">
-      <div class="flex items-center justify-between gap-3">
-        <label for="six_day_week" class="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" id="six_day_week" name="six_day_week" class="hw-checkbox" {% if six_day_week %}checked{% endif %}>
-          <span>
-            <span class="block text-sm font-medium text-fg">6-дневная учебная неделя (понедельник–суббота)</span>
-          </span>
-        </label>
-        {% if six_day_week_stored %}
-        <button type="submit" formaction="/admin/settings/reset/six_day_week" formmethod="post" formnovalidate
-                class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold text-fg-subtle hover:text-fg hover:bg-surface-strong border border-edge transition">
-          Сбросить
-        </button>
-        {% endif %}
-      </div>
-
-      <div class="flex items-center justify-between gap-3">
-        <label for="seven_day_week" class="flex items-center gap-3 cursor-pointer">
-          <input type="checkbox" id="seven_day_week" name="seven_day_week" class="hw-checkbox"
-                 {% if seven_day_week %}checked{% endif %}>
-          <span>
-            <span class="block text-sm font-medium text-fg">7-дневная учебная неделя (понедельник–воскресенье)</span>
-            <span class="block text-xs text-fg-subtle mt-0.5">Добавляет воскресенье как учебный день. Надеюсь, этот параметр не будет включён</span>
-          </span>
-        </label>
-        {% if seven_day_week_stored %}
-        <button type="submit" formaction="/admin/settings/reset/seven_day_week" formmethod="post" formnovalidate
-                class="shrink-0 px-3 py-1.5 rounded-xl text-xs font-semibold text-fg-subtle hover:text-fg hover:bg-surface-strong border border-edge transition">
-          Сбросить
-        </button>
-        {% endif %}
-      </div>
-    </div>
-
-    <div class="mt-3.5 flex flex-wrap items-center gap-2">
-      <button type="submit"
-              class="h-10 inline-flex items-center justify-center bg-accent hover:bg-accent-hover active:scale-95 text-on-accent px-5 rounded-xl font-bold text-xs sm:text-sm shadow-md shadow-accent/20 transition">
-        Сохранить
-      </button>
-    </div>
-  </form>
+  {% include "admin/_settings_forms.html" %}
 
   <section class="p-4 sm:p-5 rounded-2xl bg-surface-card border border-edge shadow-card">
     <h2 class="font-bold text-fg text-sm sm:text-base">Система</h2>
@@ -130,18 +33,4 @@
     </dl>
   </section>
 </div>
-
-<script>
-(() => {
-  const six = document.getElementById('six_day_week');
-  const seven = document.getElementById('seven_day_week');
-  if (!six || !seven) return;
-  six.addEventListener('change', () => {
-    if (!six.checked && seven.checked) seven.checked = false;
-  });
-  seven.addEventListener('change', () => {
-    if (seven.checked && !six.checked) six.checked = true;
-  });
-})();
-</script>
 {% endblock %}

@@ -387,3 +387,40 @@ async def test_broken_stored_value_falls_back_to_env(db_session: AsyncSession):
     loaded = await load_instance_settings(db_session)
 
     assert loaded.timezone == ENV_TZ
+
+
+@pytest.mark.asyncio
+async def test_config_htmx_save_and_error_return_partial(
+    client: AsyncClient,
+    test_user: User,
+    auth_token: str,
+):
+    client.cookies.set(settings.COOKIE_NAME, auth_token)
+
+    res = await client.post(
+        "/admin/settings",
+        data={"timezone": "UTC"},
+        headers={"HX-Request": "true"},
+    )
+    assert res.status_code == 200
+    assert 'id="config-settings"' in res.text
+    assert "Сохранено." in res.text
+    assert "<html" not in res.text
+    assert get_timezone().key == "UTC"
+
+    res = await client.post(
+        "/admin/settings",
+        data={"timezone": "Mars/Olympus"},
+        headers={"HX-Request": "true"},
+    )
+    assert res.status_code == 200
+    assert "Неизвестный часовой пояс" in res.text
+    assert 'id="config-settings"' in res.text
+
+    res = await client.post(
+        "/admin/settings/reset/timezone",
+        headers={"HX-Request": "true"},
+    )
+    assert res.status_code == 200
+    assert "Сброшено к значению по умолчанию." in res.text
+    assert get_timezone().key == ENV_TZ
