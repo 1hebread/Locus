@@ -6,6 +6,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from locus.api.deps import get_current_headman, get_current_user
 from locus.database import get_db
 from locus.duty import load_duty_days, set_duty_students, unknown_student_ids
+from locus.instance_settings import is_school_weekday
 from locus.models.user import User
 from locus.schemas.duty import DutyDayOut, DutyDayUpdate
 
@@ -17,7 +18,7 @@ async def list_duty_days(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    """Duty roster for the six school weekdays (Monday to Saturday)."""
+    """Duty roster for the active school weekdays."""
     return await load_duty_days(db)
 
 
@@ -29,10 +30,11 @@ async def update_duty_day(
     db: AsyncSession = Depends(get_db),
 ):
     """Replace one school weekday's duty list with class roster students (headman/admin only)."""
-    if day_of_week == 7:
+    if not is_school_weekday(day_of_week):
+        day_name = "воскресенье" if day_of_week == 7 else "субботу" if day_of_week == 6 else "этот день"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Нельзя назначить дежурных на воскресенье",
+            detail=f"Нельзя назначить дежурных на {day_name}",
         )
     if await unknown_student_ids(db, data.student_ids):
         raise HTTPException(

@@ -1,7 +1,7 @@
 <!DOCTYPE html>
 {% set theme = (current_user.theme if current_user else 'system') or 'system' %}
 {% set theme = theme if theme in ('dark', 'light', 'system', 'pixel-dark', 'pixel-light') else 'system' %}
-<html lang="ru" data-theme="{{ theme }}" data-theme-pref="{{ theme }}">
+<html lang="ru" data-theme="{{ theme }}" data-theme-pref="{{ theme }}" data-school-days="{{ active_school_days()|join(',') }}">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
@@ -156,6 +156,16 @@
           <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
         </svg>
         <span>API-ключи</span>
+      </a>
+
+      <!-- Конфигурация инстанса -->
+      <a href="/admin/settings"
+         class="flex items-center space-x-3 px-3.5 py-2.5 rounded-xl transition whitespace-nowrap
+                {% if active_page == 'admin_settings' %}bg-accent text-on-accent shadow-md shadow-accent/25 font-bold{% else %}text-fg-subtle hover:text-fg hover:bg-surface-strong/60{% endif %}">
+        <svg class="w-5 h-5 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+          <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+        </svg>
+        <span>Конфигурация</span>
       </a>
       {% endif %}
 
@@ -329,6 +339,12 @@
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 7a2 2 0 012 2m4 0a6 6 0 01-7.743 5.743L11 17H9v2H7v2H4a1 1 0 01-1-1v-2.586a1 1 0 01.293-.707l5.964-5.964A6 6 0 1121 9z" />
           </svg>
           <span>API-ключи</span>
+        </a>
+        <a href="/admin/settings" class="flex items-center space-x-3 px-3.5 py-2.5 rounded-xl text-fg-muted hover:bg-surface-strong transition">
+          <svg class="w-5 h-5 text-accent-ink" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.5 6h9.75M10.5 6a1.5 1.5 0 11-3 0m3 0a1.5 1.5 0 10-3 0M3.75 6H7.5m3 12h9.75m-9.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-3.75 0H7.5m9-6h3.75m-3.75 0a1.5 1.5 0 01-3 0m3 0a1.5 1.5 0 00-3 0m-9.75 0h9.75" />
+          </svg>
+          <span>Конфигурация</span>
         </a>
         {% endif %}
 

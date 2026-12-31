@@ -10,6 +10,7 @@ from locus.models.vacation import Vacation
 from locus.models.duty_entry import DutyEntry
 from locus.models.student import Student
 from locus.models.attendance import AttendanceRecord
+from locus.models.instance_setting import InstanceSetting
 
 __all__ = [
     "User",
@@ -24,4 +25,5 @@ __all__ = [
     "DutyEntry",
     "Student",
     "AttendanceRecord",
+    "InstanceSetting",
 ]

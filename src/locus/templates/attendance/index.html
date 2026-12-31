@@ -66,8 +66,8 @@
       {% if is_today %}
       <span class="inline-flex items-center rounded-full border border-accent-line/30 bg-accent/15 px-2 py-0.5 text-[10px] font-semibold text-accent-ink">Сегодня</span>
       {% endif %}
-      {% if day.day_of_week == 7 %}
-      <span class="inline-flex items-center rounded-full border border-edge bg-surface-card px-2 py-0.5 text-[10px] font-semibold text-fg-subtle">Воскресенье</span>
+      {% if not day.is_school_day and not day.vacation %}
+      <span class="inline-flex items-center rounded-full border border-edge bg-surface-card px-2 py-0.5 text-[10px] font-semibold text-fg-subtle">Выходной</span>
       {% endif %}
       {% if day.vacation %}
       <span class="inline-flex items-center rounded-full border border-accent-line/30 bg-accent/10 px-2 py-0.5 text-[10px] font-semibold text-accent-ink">Каникулы: {{ day.vacation.name }}</span>

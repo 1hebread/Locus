@@ -16,8 +16,9 @@ from locus.homework_audit import (
     log_homework_event,
     snapshot_changes,
 )
-from locus.homework_rules import LESSON_SLOT_TAKEN, lesson_homework_exists
+from locus.homework_rules import LESSON_SLOT_TAKEN, homework_date_error, lesson_homework_exists
 from locus.homework_status import attach_statuses, get_completion, set_status
+from locus.instance_settings import is_school_date, is_school_weekday, next_school_date
 from locus.lesson_suggestion import get_next_lesson_suggestion
 from locus.models.homework import Homework
 from locus.models.lesson import Lesson
@@ -96,7 +97,8 @@ async def _load_visible_homework(
 
     stmt = stmt.order_by(Homework.due_date.asc(), Homework.id.desc())
     res = await db.execute(stmt)
-    return await attach_statuses(db, list(res.scalars().all()), current_user.id)
+    homeworks = [hw for hw in res.scalars().all() if is_school_date(hw.due_date)]
+    return await attach_statuses(db, homeworks, current_user.id)
 
 
 def _count_by_status(homeworks: list[Homework]) -> dict[str, int]:
@@ -165,11 +167,7 @@ async def homework_page(
         gender_subgroup=None if active_subgroup else current_user.gender_subgroup,
     )
 
-    tomorrow = today + timedelta(days=1)
-    if tomorrow.isoweekday() == 7:
-        default_due_date = (today + timedelta(days=2)).isoformat()
-    else:
-        default_due_date = tomorrow.isoformat()
+    default_due_date = next_school_date(today + timedelta(days=1)).isoformat()
 
     return templates.TemplateResponse(
         request=request,
@@ -210,11 +208,8 @@ async def create_homework_web(
     except (ValueError, TypeError):
         raise HTTPException(status_code=400, detail="Неверный формат даты")
 
-    if parsed_due_date.isoweekday() == 7:
-        raise HTTPException(
-            status_code=400,
-            detail="Нельзя записать домашнее задание на воскресенье",
-        )
+    if date_error := homework_date_error(parsed_due_date):
+        raise HTTPException(status_code=400, detail=date_error)
 
     subject = await db.get(Subject, subject_id)
     if not subject:
@@ -244,7 +239,7 @@ async def create_homework_web(
     lesson = None
     if lesson_id:
         lesson = await db.get(Lesson, lesson_id)
-        if not lesson:
+        if not lesson or not is_school_weekday(lesson.day_of_week):
             raise HTTPException(status_code=404, detail="Урок не найден")
         if resolved_subgroup is not None and lesson.subgroup is not None and str(resolved_subgroup) != str(lesson.subgroup):
             raise HTTPException(status_code=400, detail="Подгруппа задания не совпадает с подгруппой урока")
@@ -320,7 +315,7 @@ async def toggle_homework_status(
     )
     res = await db.execute(stmt)
     hw = res.scalar_one_or_none()
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         raise HTTPException(status_code=404, detail="Домашнее задание не найдено")
 
     if not user_matches_subgroup(current_user, hw.subgroup):
@@ -377,7 +372,7 @@ async def delete_homework_web(
     db: AsyncSession = Depends(get_db),
 ):
     hw = await db.get(Homework, hw_id)
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         return Response(content="", status_code=status.HTTP_200_OK)
 
     if not user_matches_subgroup(current_user, hw.subgroup):

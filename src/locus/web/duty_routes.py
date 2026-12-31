@@ -10,6 +10,7 @@ from locus.duty import (
     set_duty_students,
     unknown_student_ids,
 )
+from locus.instance_settings import is_school_weekday
 from locus.models.user import User
 from locus.templates_config import templates
 
@@ -45,10 +46,11 @@ async def save_duty_day(
     current_user: User = Depends(get_current_headman_web),
     db: AsyncSession = Depends(get_db),
 ):
-    if day_of_week == 7:
+    if not is_school_weekday(day_of_week):
+        day_name = "воскресенье" if day_of_week == 7 else "субботу" if day_of_week == 6 else "этот день"
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Нельзя назначить дежурных на воскресенье",
+            detail=f"Нельзя назначить дежурных на {day_name}",
         )
 
     form = await request.form()

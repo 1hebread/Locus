@@ -33,7 +33,13 @@ from locus.homework_audit import (
     snapshot,
     snapshot_changes,
 )
+from locus.homework_rules import homework_date_error
 from locus.homework_status import attach_status, attach_statuses, set_status
+from locus.instance_settings import (
+    is_school_date,
+    is_school_weekday,
+    next_school_date,
+)
 from locus.lesson_suggestion import find_next_subject_lesson, find_parallel_lesson, get_next_lesson_suggestion
 from locus.models.homework import Homework
 from locus.models.lesson import Lesson
@@ -67,14 +73,6 @@ async def dashboard_index(
     else:
         active_subgroup = str(current_user.subgroup) if current_user.subgroup is not None else current_user.gender_subgroup
 
-    # Check for weekend lessons to decide desktop tabs and default date
-    weekend_res = await db.execute(
-        select(Lesson.day_of_week)
-        .where(Lesson.day_of_week.in_([6, 7]))
-        .distinct()
-    )
-    weekend_days = set(weekend_res.scalars().all())
-
     if date_str:
         try:
             selected_date = date.fromisoformat(date_str)
@@ -84,30 +82,25 @@ async def dashboard_index(
         selected_date = None
 
     if selected_date is None:
-        # Default date when not explicitly requested:
-        # If today is weekend without lessons, advance to Sunday (if it has lessons) or next Monday.
-        dow = today.isoweekday()
-        if dow == 6 and 6 not in weekend_days:
-            selected_date = today + timedelta(days=1) if 7 in weekend_days else today + timedelta(days=2)
-        elif dow == 7 and 7 not in weekend_days:
-            selected_date = today + timedelta(days=1)
-        else:
-            selected_date = today
+        selected_date = today if is_school_date(today) else next_school_date(today)
+    elif not is_school_date(selected_date):
+        selected_date = next_school_date(selected_date)
 
     day_weekday = selected_date.isoweekday()  # 1 = Mon .. 7 = Sun
 
     # Days ribbon for the week
     week_days = get_week_days_data(selected_date, today)
     start_monday = week_days[0]["date"]
-    end_sunday = week_days[-1]["date"]
+    end_visible_day = week_days[-1]["date"]
+    calendar_week_end = start_monday + timedelta(days=6)
     prev_week_date = selected_date - timedelta(days=7)
     next_week_date = selected_date + timedelta(days=7)
-    is_current_week = (start_monday <= today <= end_sunday)
-    today_day_num = today.isoweekday()
+    is_current_week = (start_monday <= today <= calendar_week_end)
+    today_day_num = today.isoweekday() if is_school_weekday(today.isoweekday()) else 1
 
     # Month title and week range title
     month_title = f"Расписание на {MONTH_NAMES_PREPOSITIONAL.get(selected_date.month, '')}"
-    week_range_title = f"{start_monday.day} — {end_sunday.day} {MONTH_NAMES_GENITIVE.get(end_sunday.month, '')}"
+    week_range_title = f"{start_monday.day} — {end_visible_day.day} {MONTH_NAMES_GENITIVE.get(end_visible_day.month, '')}"
 
     # Day title for desktop selected day
     day_name = DAY_NAMES.get(day_weekday, "")
@@ -134,7 +127,7 @@ async def dashboard_index(
         .options(selectinload(Homework.subject))
         .where(
             Homework.due_date >= start_monday,
-            Homework.due_date <= end_sunday,
+            Homework.due_date <= end_visible_day,
         )
     )
     if current_user.is_admin or (current_user.subgroup is None and current_user.gender_subgroup is None):
@@ -166,7 +159,7 @@ async def dashboard_index(
     vac_stmt = (
         select(Vacation)
         .where(
-            Vacation.start_date <= end_sunday,
+            Vacation.start_date <= end_visible_day,
             Vacation.end_date >= start_monday,
         )
         .order_by(Vacation.start_date.asc())
@@ -289,13 +282,7 @@ async def dashboard_index(
             or any(item["homeworks"] for item in day_lessons_with_meta),
         })
 
-    desktop_days = [
-        d for d in days_data
-        if d["day_num"] <= 5
-        or d["day_num"] in weekend_days
-        or d["is_selected"]
-        or bool(hw_by_date.get(d["date"]))
-    ]
+    desktop_days = days_data
 
     # For desktop selected day view
     selected_day_data = next((d for d in days_data if d["is_selected"]), days_data[0])
@@ -356,7 +343,7 @@ async def dashboard_index(
             "today_day_num": today_day_num,
             "selected_date": selected_date,
             "selected_date_iso": selected_date.isoformat(),
-            "default_due_date": (selected_date + timedelta(days=1)).isoformat() if selected_date.isoweekday() == 7 else selected_date.isoformat(),
+            "default_due_date": next_school_date(selected_date).isoformat(),
             "week_days": week_days,
             "desktop_days": desktop_days,
             "prev_week_date_iso": prev_week_date.isoformat(),
@@ -388,7 +375,7 @@ async def get_lesson_modal(
     )
     res = await db.execute(stmt)
     lesson = res.scalar_one_or_none()
-    if not lesson:
+    if not lesson or not is_school_weekday(lesson.day_of_week):
         raise HTTPException(status_code=404, detail="Урок не найден")
 
     if not user_matches_subgroup(current_user, lesson.subgroup):
@@ -517,6 +504,7 @@ async def get_lesson_modal(
             "date_iso": target_date.isoformat(),
             "date_formatted": date_formatted,
             "is_sunday": (target_date.isoweekday() == 7),
+            "is_non_school_day": not is_school_date(target_date),
         },
     )
 
@@ -548,7 +536,7 @@ async def save_lesson_homework(
     )
     res = await db.execute(stmt)
     lesson = res.scalar_one_or_none()
-    if not lesson:
+    if not lesson or not is_school_weekday(lesson.day_of_week):
         raise HTTPException(status_code=404, detail="Урок не найден")
 
     if not user_matches_subgroup(current_user, lesson.subgroup):
@@ -558,6 +546,9 @@ async def save_lesson_homework(
         target_date = date.fromisoformat(raw_date) if raw_date else get_current_date()
     except ValueError:
         target_date = get_current_date()
+
+    if date_error := homework_date_error(target_date):
+        raise HTTPException(status_code=400, detail=date_error)
 
     deleted_hw_id: Optional[int] = None
     unassigned_removed_id: Optional[int] = None
@@ -601,9 +592,6 @@ async def save_lesson_homework(
             both_groups_lessons = [lesson, parallel_lesson]
 
     if both_groups_lessons:
-        if target_date.isoweekday() == 7:
-            raise HTTPException(status_code=400, detail="Нельзя записать домашнее задание на воскресенье")
-
         existing = {}
         for target in both_groups_lessons:
             existing[target.id] = (
@@ -689,8 +677,6 @@ async def save_lesson_homework(
                 await db.delete(hw)
                 await db.commit()
         else:
-            if target_date.isoweekday() == 7:
-                raise HTTPException(status_code=400, detail="Нельзя записать домашнее задание на воскресенье")
             was_unassigned = (hw.lesson_id is None)
             before = snapshot(hw)
             hw.title = clean_title
@@ -709,8 +695,6 @@ async def save_lesson_homework(
                     background, current_user, ACTION_UPDATED, hw.id, hw.title, lesson.subject.name, hw.subgroup, hw.due_date
                 )
     elif clean_title:
-        if target_date.isoweekday() == 7:
-            raise HTTPException(status_code=400, detail="Нельзя записать домашнее задание на воскресенье")
         new_hw = Homework(
             subject_id=lesson.subject_id,
             lesson_id=lesson.id,

@@ -1,9 +1,6 @@
 from datetime import date, datetime, timedelta
 from enum import Enum
 from typing import Any, Dict, List, Tuple
-from zoneinfo import ZoneInfo
-
-from locus.config import get_settings
 
 
 class WeekType(str, Enum):
@@ -182,13 +179,11 @@ MONTH_NAMES_PREPOSITIONAL: Dict[int, str] = {
 
 
 def get_current_datetime() -> datetime:
-    """Get current datetime in configured timezone (default: Asia/Almaty)."""
-    settings = get_settings()
-    try:
-        tz = ZoneInfo(settings.TIMEZONE)
-    except Exception:
-        tz = ZoneInfo("Asia/Almaty")
-    return datetime.now(tz)
+    """Get current datetime in the instance timezone (see /admin/settings)."""
+    # Local import: instance_settings imports models, which import this module.
+    from locus.instance_settings import get_timezone
+
+    return datetime.now(get_timezone())
 
 
 def get_current_date() -> date:
@@ -227,12 +222,7 @@ def format_russian_break(minutes: int) -> str:
 
 def is_lesson_now(lesson_date: date, start_time: str, end_time: str) -> bool:
     """Check if lesson is currently in session (matches today's date and time window)."""
-    settings = get_settings()
-    try:
-        tz = ZoneInfo(settings.TIMEZONE)
-    except Exception:
-        tz = ZoneInfo("Asia/Almaty")
-    now_dt = datetime.now(tz)
+    now_dt = get_current_datetime()
     if lesson_date != now_dt.date():
         return False
     current_time_str = now_dt.strftime("%H:%M")
@@ -246,14 +236,15 @@ def relative_day_label(day_date: date, today: date | None = None) -> str:
 
 
 def get_week_days_data(selected_date: date, today: date | None = None) -> List[Dict[str, Any]]:
-    """Return day list for the week containing selected_date."""
+    """Return the configured school days of the week containing selected_date."""
+    from locus.instance_settings import get_school_days
+
     today = today or get_current_date()
     # Monday of the current week (weekday() is 0 for Monday)
     start_monday = selected_date - timedelta(days=selected_date.weekday())
     result = []
-    for i in range(7):
-        day_date = start_monday + timedelta(days=i)
-        day_num = i + 1  # 1..7
+    for day_num in get_school_days():
+        day_date = start_monday + timedelta(days=day_num - 1)
         result.append({
             "day_num": day_num,
             "name": DAY_NAMES[day_num],

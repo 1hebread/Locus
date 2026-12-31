@@ -10,6 +10,7 @@ from locus.constants import (
     get_current_date,
     relative_day_label,
 )
+from locus.instance_settings import get_school_days
 from locus.models.attendance import AttendanceRecord
 from locus.models.duty_entry import DutyEntry
 from locus.models.student import Student
@@ -24,11 +25,12 @@ async def load_active_students(db: AsyncSession) -> List[Student]:
 
 
 async def load_duty_days(db: AsyncSession) -> List[Dict[str, Any]]:
-    """The six school weekdays (Monday to Saturday) with their duty students.
+    """The configured school weekdays with their duty students.
 
     Entries are alphabetical by full name. `absent` is set only for today's
     card, from today's attendance marks.
     """
+    school_days = get_school_days()
     today = get_current_date()
     today_num = today.isoweekday()
 
@@ -52,8 +54,10 @@ async def load_duty_days(db: AsyncSession) -> List[Dict[str, Any]]:
         ).scalars().all()
     )
 
-    entries_by_day: Dict[int, List[Dict[str, Any]]] = {num: [] for num in range(1, 7)}
+    entries_by_day: Dict[int, List[Dict[str, Any]]] = {num: [] for num in school_days}
     for day_of_week, student_id, full_name in rows:
+        if day_of_week not in entries_by_day:
+            continue
         entries_by_day[day_of_week].append(
             {
                 "student_id": student_id,
@@ -63,7 +67,7 @@ async def load_duty_days(db: AsyncSession) -> List[Dict[str, Any]]:
         )
 
     days = []
-    for day_num in range(1, 7):
+    for day_num in school_days:
         # The roster repeats every week: label relative to the nearest occurrence.
         delta = (day_num - today_num + 3) % 7 - 3
         entries = sorted(

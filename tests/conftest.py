@@ -5,6 +5,8 @@ os.environ["DATABASE_URL"] = "sqlite+aiosqlite:///:memory:"
 os.environ["ENVIRONMENT"] = "development"
 os.environ["VAPID_PUBLIC_KEY"] = ""
 os.environ["VAPID_PRIVATE_KEY"] = ""
+os.environ["SIX_DAY_WEEK"] = "true"
+os.environ["SEVEN_DAY_WEEK"] = "false"
 
 import pytest
 import pytest_asyncio
@@ -91,6 +93,15 @@ def _reset_rate_limits():
     login_limiter.reset()
     spray_limiter.reset()
     yield
+
+
+@pytest.fixture(autouse=True)
+def _reset_instance_settings_cache():
+    from locus.instance_settings import reset_instance_settings_cache
+
+    reset_instance_settings_cache()
+    yield
+    reset_instance_settings_cache()
 
 
 @pytest_asyncio.fixture(scope="function")

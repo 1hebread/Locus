@@ -3,6 +3,7 @@ from pathlib import Path
 from fastapi.templating import Jinja2Templates
 
 from locus.constants import DAY_SHORT_NAMES, SUBGROUP_BADGES, SUBGROUP_LABELS
+from locus.instance_settings import get_school_days
 
 TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
 STATIC_DIR = Path(__file__).resolve().parent / "static"
@@ -47,3 +48,4 @@ def asset_version(rel_path: str) -> int:
 
 
 templates.env.globals["asset_version"] = asset_version
+templates.env.globals["active_school_days"] = get_school_days

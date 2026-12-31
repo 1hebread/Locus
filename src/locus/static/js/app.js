@@ -847,7 +847,7 @@ window.addEventListener('click', (e) => {
 let isNavigatingPage = false;
 let lastPagePath = window.location.pathname;
 let lastPageUrl = window.location.pathname + window.location.search;
-const SECTION_PATHS = new Set(['/', '/homework', '/subjects', '/schedule', '/duty', '/attendance', '/settings', '/admin/users', '/admin/history', '/admin/api-keys']);
+const SECTION_PATHS = new Set(['/', '/homework', '/subjects', '/schedule', '/duty', '/attendance', '/settings', '/admin/users', '/admin/history', '/admin/api-keys', '/admin/settings']);
 // Attendance status filter: survives HTMX row swaps, reset on section navigation.
 let attendanceFilter = '';
 
@@ -1316,8 +1316,8 @@ function handleDateInput(event) {
 document.addEventListener('input', handleDateInput);
 document.addEventListener('change', handleDateInput);
 
-// Validate Sunday on save, not while the date is being picked. Capture phase
-// keeps the inline onsubmit from disabling the button on a rejected submit.
+// Validate the due date against active school days on save, not while picking.
+// Capture phase keeps the inline onsubmit from disabling the button on reject.
 document.addEventListener('submit', (event) => {
   const form = event.target;
   const input = form && form.querySelector ? form.querySelector('.hw-date-input') : null;
@@ -1326,11 +1326,20 @@ document.addEventListener('submit', (event) => {
   const parts = input.value.split('-');
   if (parts.length !== 3) return;
   const d = new Date(parseInt(parts[0], 10), parseInt(parts[1], 10) - 1, parseInt(parts[2], 10));
-  if (d.getDay() !== 0) return;
+  const dayNum = d.getDay() === 0 ? 7 : d.getDay();
+  const schoolDays = (document.documentElement.dataset.schoolDays || '1,2,3,4,5,6')
+    .split(',')
+    .map((value) => parseInt(value, 10));
+  if (schoolDays.includes(dayNum)) return;
 
   event.preventDefault();
   event.stopPropagation();
-  alert('Нельзя записать домашнее задание на воскресенье');
+  const message = dayNum === 7
+    ? 'Нельзя записать домашнее задание на воскресенье'
+    : dayNum === 6
+      ? 'Нельзя записать домашнее задание на субботу'
+      : 'Нельзя записать домашнее задание в этот день';
+  alert(message);
 }, true);
 
 // Highlight the dock button immediately, before the new page arrives

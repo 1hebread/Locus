@@ -20,6 +20,7 @@ from locus.homework_audit import (
 )
 from locus.homework_rules import LESSON_SLOT_TAKEN, lesson_homework_exists
 from locus.homework_status import attach_status, attach_statuses, set_status
+from locus.instance_settings import is_school_date, is_school_weekday
 from locus.models.homework import Homework
 from locus.models.homework_completion import HomeworkCompletion
 from locus.models.lesson import Lesson
@@ -94,7 +95,7 @@ async def list_homework(
 
     stmt = stmt.order_by(Homework.due_date.asc(), Homework.id.desc())
     result = await db.execute(stmt)
-    homeworks = list(result.scalars().all())
+    homeworks = [hw for hw in result.scalars().all() if is_school_date(hw.due_date)]
     return await attach_statuses(db, homeworks, current_user.id)
 
 
@@ -117,7 +118,7 @@ async def create_homework(
     lesson = None
     if data.lesson_id is not None:
         lesson = await db.get(Lesson, data.lesson_id)
-        if not lesson:
+        if not lesson or not is_school_weekday(lesson.day_of_week):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Выбранный урок не найден",
@@ -200,7 +201,7 @@ async def get_homework(
     )
     res = await db.execute(stmt)
     hw = res.scalar_one_or_none()
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Домашнее задание не найдено",
@@ -229,7 +230,7 @@ async def update_homework(
     )
     res = await db.execute(stmt)
     hw = res.scalar_one_or_none()
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Домашнее задание не найдено",
@@ -256,7 +257,7 @@ async def update_homework(
 
     if data.lesson_id is not None:
         lesson = await db.get(Lesson, data.lesson_id)
-        if not lesson:
+        if not lesson or not is_school_weekday(lesson.day_of_week):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Выбранный урок не найден",
@@ -268,6 +269,11 @@ async def update_homework(
     target_lesson = None
     if target_lesson_id is not None:
         target_lesson = await db.get(Lesson, target_lesson_id)
+        if target_lesson and not is_school_weekday(target_lesson.day_of_week):
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Выбранный урок не найден",
+            )
         if target_lesson and target_lesson.subgroup is not None:
             if "subgroup" not in update_dict:
                 update_dict["subgroup"] = target_lesson.subgroup
@@ -360,7 +366,7 @@ async def update_homework_status(
     )
     res = await db.execute(stmt)
     hw = res.scalar_one_or_none()
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Домашнее задание не найдено",
@@ -388,7 +394,7 @@ async def delete_homework(
 ):
     """Delete shared homework assignment."""
     hw = await db.get(Homework, hw_id)
-    if not hw:
+    if not hw or not is_school_date(hw.due_date):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Домашнее задание не найдено",

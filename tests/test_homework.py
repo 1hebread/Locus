@@ -291,7 +291,7 @@ async def test_homework_cannot_be_assigned_on_sunday(
     assert res_web.status_code == 400
     assert "Нельзя записать домашнее задание на воскресенье" in res_web.text
 
-    # 3. Lesson modal homework creation must fail with 400
+    # 3. Sunday lesson is disabled in the six-day week -> modal save returns 404
     lesson = Lesson(
         subject_id=test_subject.id,
         day_of_week=7,
@@ -307,19 +307,20 @@ async def test_homework_cannot_be_assigned_on_sunday(
         f"/dashboard/lesson/{lesson.id}/homework?date={sunday_str}",
         data={"title": "Домашка на воскресенье из модалки"},
     )
-    assert res_modal.status_code == 400
-    assert "Нельзя записать домашнее задание на воскресенье" in res_modal.text
+    assert res_modal.status_code == 404
+    assert "Урок не найден" in res_modal.text
 
 
 @pytest.mark.asyncio
-async def test_stored_sunday_due_date_does_not_break_response(
+async def test_stored_sunday_due_date_is_hidden_until_sunday_enabled(
     client: AsyncClient,
     auth_headers: dict,
     db_session,
     test_subject: Subject,
 ):
-    """Input rules must not apply to output: a row already in the database
-    (legacy data, manual SQL edit) must still be returned instead of a 500."""
+    """A legacy Sunday row must not break output; it stays hidden in 6-day mode."""
+    from locus.instance_settings import save_instance_settings
+
     today = date.today()
     sunday = today + timedelta(days=(7 - today.isoweekday()) % 7)
     hw = Homework(
@@ -330,6 +331,12 @@ async def test_stored_sunday_due_date_does_not_break_response(
     db_session.add(hw)
     await db_session.commit()
 
+    res = await client.get("/api/v1/homework", headers=auth_headers)
+
+    assert res.status_code == 200
+    assert "Легаси ДЗ на воскресенье" not in [h["title"] for h in res.json()]
+
+    await save_instance_settings(db_session, {"seven_day_week": True})
     res = await client.get("/api/v1/homework", headers=auth_headers)
 
     assert res.status_code == 200

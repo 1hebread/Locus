@@ -6,10 +6,22 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from locus import __version__, get_commit
 from locus.api.deps import get_current_admin_web
 from locus.config import get_settings
 from locus.constants import DAY_SHORT_NAMES
-from locus.database import get_db
+from locus.database import engine, get_db
+from locus.instance_settings import (
+    SEVEN_DAY_REQUIRES_SIX_DAY,
+    InstanceSettings,
+    default_instance_settings,
+    env_timezone,
+    load_instance_settings,
+    reset_instance_setting,
+    save_instance_settings,
+    stored_setting_keys,
+    timezone_error,
+)
 from locus.homework_audit import local_datetime
 from locus.models.api_key import ApiKey
 from locus.models.homework import Homework
@@ -763,5 +775,139 @@ async def delete_api_key(
         await db.commit()
     return RedirectResponse(
         url="/admin/api-keys?deleted=1",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+async def _render_config(
+    request: Request,
+    db: AsyncSession,
+    current_user: User,
+    timezone_value: str | None = None,
+    six_day_value: bool | None = None,
+    seven_day_value: bool | None = None,
+    error: str | None = None,
+    saved: bool = False,
+    reset: bool = False,
+    status_code: int = status.HTTP_200_OK,
+):
+    instance_settings = await load_instance_settings(db)
+    stored_keys = await stored_setting_keys(db)
+    defaults = default_instance_settings()
+    cfg = get_settings()
+    return templates.TemplateResponse(
+        request=request,
+        name="admin/settings.html",
+        context={
+            "current_user": current_user,
+            "active_page": "admin_settings",
+            "timezone": timezone_value if timezone_value is not None else instance_settings.timezone,
+            "six_day_week": six_day_value if six_day_value is not None else instance_settings.six_day_week,
+            "seven_day_week": seven_day_value if seven_day_value is not None else instance_settings.seven_day_week,
+            "default_timezone": env_timezone(),
+            "timezone_stored": "timezone" in stored_keys and instance_settings.timezone != defaults.timezone,
+            "six_day_week_stored": "six_day_week" in stored_keys and instance_settings.six_day_week != defaults.six_day_week,
+            "seven_day_week_stored": "seven_day_week" in stored_keys and instance_settings.seven_day_week != defaults.seven_day_week,
+            "saved": saved,
+            "reset": reset,
+            "error": error,
+            "system": {
+                "environment": cfg.ENVIRONMENT,
+                "push_enabled": bool(cfg.VAPID_PUBLIC_KEY and cfg.VAPID_PRIVATE_KEY),
+                "database": "PostgreSQL" if engine.dialect.name == "postgresql" else "SQLite",
+                "version": __version__,
+                "commit": get_commit(),
+            },
+        },
+        status_code=status_code,
+    )
+
+
+@router.get("/settings", response_class=HTMLResponse)
+async def config_page(
+    request: Request,
+    current_user: User = Depends(get_current_admin_web),
+    db: AsyncSession = Depends(get_db),
+):
+    return await _render_config(
+        request,
+        db,
+        current_user,
+        saved=request.query_params.get("saved") == "1",
+        reset=request.query_params.get("reset") == "1",
+    )
+
+
+@router.post("/settings")
+async def save_config(
+    request: Request,
+    timezone: str | None = Form(default=None),
+    six_day_week: bool = Form(default=False),
+    seven_day_week: bool = Form(default=False),
+    section: str = Form(default="timezone"),
+    current_user: User = Depends(get_current_admin_web),
+    db: AsyncSession = Depends(get_db),
+):
+    current = await load_instance_settings(db)
+    if section == "week":
+        if seven_day_week and not six_day_week:
+            return await _render_config(
+                request,
+                db,
+                current_user,
+                timezone_value=current.timezone,
+                six_day_value=six_day_week,
+                seven_day_value=seven_day_week,
+                error=SEVEN_DAY_REQUIRES_SIX_DAY,
+                status_code=status.HTTP_400_BAD_REQUEST,
+            )
+        InstanceSettings(
+            timezone=current.timezone,
+            six_day_week=six_day_week,
+            seven_day_week=seven_day_week,
+        )
+        await save_instance_settings(
+            db,
+            {"six_day_week": six_day_week, "seven_day_week": seven_day_week},
+        )
+        return RedirectResponse(
+            url="/admin/settings?saved=1",
+            status_code=status.HTTP_303_SEE_OTHER,
+        )
+
+    clean = (timezone or "").strip()
+    if error := timezone_error(clean):
+        return await _render_config(
+            request,
+            db,
+            current_user,
+            timezone_value=clean,
+            six_day_value=current.six_day_week,
+            seven_day_value=current.seven_day_week,
+            error=error,
+            status_code=status.HTTP_400_BAD_REQUEST,
+        )
+    InstanceSettings(
+        timezone=clean,
+        six_day_week=current.six_day_week,
+        seven_day_week=current.seven_day_week,
+    )
+    await save_instance_settings(db, {"timezone": clean})
+    return RedirectResponse(
+        url="/admin/settings?saved=1",
+        status_code=status.HTTP_303_SEE_OTHER,
+    )
+
+
+@router.post("/settings/reset/{key}")
+async def reset_config_setting(
+    key: str,
+    current_user: User = Depends(get_current_admin_web),
+    db: AsyncSession = Depends(get_db),
+):
+    if key in InstanceSettings.model_fields:
+        await reset_instance_setting(db, key)
+    return RedirectResponse(
+        url="/admin/settings?reset=1",
         status_code=status.HTTP_303_SEE_OTHER,
     )

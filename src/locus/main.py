@@ -15,6 +15,7 @@ from locus.attendance_cleanup import run_attendance_cleanup
 from locus.config import get_settings
 from locus.database import Base, async_session_maker, engine
 from locus.homework_cleanup import run_homework_cleanup
+from locus.instance_settings import refresh_settings_cache
 from locus.models.user import User
 from locus.security import hash_password
 from locus.web import web_router
@@ -51,6 +52,8 @@ async def lifespan(app: FastAPI):
         async with engine.begin() as conn:
             await conn.run_sync(Base.metadata.create_all)
     await ensure_admin_user()
+    async with async_session_maker() as session:
+        await refresh_settings_cache(session)
     cleanup_task = asyncio.create_task(
         run_homework_cleanup(settings.HOMEWORK_RETENTION_DAYS)
     )

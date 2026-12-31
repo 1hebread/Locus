@@ -1,11 +1,10 @@
 from datetime import date, datetime, timezone
 from typing import Any, Optional
-from zoneinfo import ZoneInfo
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from locus.config import get_settings
+from locus.instance_settings import get_timezone
 from locus.models.homework import Homework
 from locus.models.homework_event import HomeworkEvent
 from locus.models.user import User
@@ -87,4 +86,4 @@ def local_datetime(value: datetime) -> datetime:
     """SQLite returns naive datetimes; treat them as UTC like Postgres does."""
     if value.tzinfo is None:
         value = value.replace(tzinfo=timezone.utc)
-    return value.astimezone(ZoneInfo(get_settings().TIMEZONE))
+    return value.astimezone(get_timezone())

@@ -24,6 +24,7 @@ from locus.constants import (
     get_current_date,
 )
 from locus.database import get_db
+from locus.instance_settings import next_school_date, previous_school_date
 from locus.models.user import User
 from locus.templates_config import templates
 
@@ -146,8 +147,8 @@ async def _page_context(
         "active_page": "attendance",
         **_day_context(day),
         "today_iso": today.isoformat(),
-        "prev_date": (day.date - timedelta(days=1)).isoformat(),
-        "next_date": (day.date + timedelta(days=1)).isoformat(),
+        "prev_date": previous_school_date(day.date - timedelta(days=1)).isoformat(),
+        "next_date": next_school_date(day.date + timedelta(days=1)).isoformat(),
         "date_label": (
             f"{DAY_NAMES[day.day_of_week]}, "
             f"{day.date.day} {MONTH_NAMES_GENITIVE[day.date.month]}"

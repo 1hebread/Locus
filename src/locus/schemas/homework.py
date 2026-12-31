@@ -3,6 +3,7 @@ from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from locus.constants import HomeworkStatus
+from locus.homework_rules import homework_date_error
 from locus.schemas.subject import SubjectOut
 
 
@@ -33,9 +34,9 @@ class HomeworkIn(HomeworkBase):
 
     @field_validator("due_date")
     @classmethod
-    def validate_not_sunday(cls, v: date) -> date:
-        if v.isoweekday() == 7:
-            raise ValueError("Нельзя записать домашнее задание на воскресенье")
+    def validate_school_day(cls, v: date) -> date:
+        if error := homework_date_error(v):
+            raise ValueError(error)
         return v
 
 
@@ -65,9 +66,9 @@ class HomeworkUpdate(BaseModel):
 
     @field_validator("due_date")
     @classmethod
-    def validate_not_sunday(cls, v: Optional[date]) -> Optional[date]:
-        if v and v.isoweekday() == 7:
-            raise ValueError("Нельзя записать домашнее задание на воскресенье")
+    def validate_school_day(cls, v: Optional[date]) -> Optional[date]:
+        if v and (error := homework_date_error(v)):
+            raise ValueError(error)
         return v
 
 

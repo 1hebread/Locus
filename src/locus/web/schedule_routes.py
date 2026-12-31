@@ -13,6 +13,7 @@ from locus.constants import (
     get_current_date,
 )
 from locus.database import get_db
+from locus.instance_settings import get_school_days, is_school_weekday
 from locus.models.homework import Homework
 from locus.models.lesson import Lesson
 from locus.models.subject import Subject
@@ -31,10 +32,11 @@ async def schedule_page(
     current_user: User = Depends(get_current_user_web),
     db: AsyncSession = Depends(get_db),
 ):
+    school_days = get_school_days()
     today = get_current_date()
     active_day = today.isoweekday()
-    if active_day > 6:
-        active_day = 1
+    if not is_school_weekday(active_day):
+        active_day = school_days[0]
 
     stmt = (
         select(Lesson)
@@ -44,7 +46,7 @@ async def schedule_page(
     res = await db.execute(stmt)
     lessons = res.scalars().all()
 
-    schedule_by_day = {d: [] for d in range(1, 7)}
+    schedule_by_day = {d: [] for d in school_days}
     for lesson in lessons:
         if lesson.day_of_week in schedule_by_day:
             schedule_by_day[lesson.day_of_week].append(lesson)
@@ -71,7 +73,7 @@ async def schedule_page(
             }
             for l in schedule_by_day[d]
         ]
-        for d in range(1, 7)
+        for d in school_days
     }
 
     return templates.TemplateResponse(
@@ -81,6 +83,7 @@ async def schedule_page(
             "current_user": current_user,
             "active_page": "schedule",
             "active_day": active_day,
+            "school_days": school_days,
             "day_names": DAY_NAMES,
             "schedule_by_day": schedule_by_day,
             "schedule_data": schedule_data,
@@ -149,8 +152,11 @@ async def create_lesson_web(
     current_user: User = Depends(get_current_admin_web),
     db: AsyncSession = Depends(get_db),
 ):
-    if day_of_week < 1 or day_of_week > 6:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="День недели должен быть от 1 до 6")
+    if not is_school_weekday(day_of_week):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"День недели должен быть от 1 до {len(get_school_days())}",
+        )
     if lesson_number < 1 or lesson_number > 8:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Номер урока должен быть от 1 до 8")
 
@@ -242,9 +248,14 @@ async def edit_lesson_web(
     lesson = await db.get(Lesson, lesson_id)
     if not lesson:
         raise HTTPException(status_code=404, detail="Урок не найден")
+    if not is_school_weekday(lesson.day_of_week):
+        raise HTTPException(status_code=404, detail="Урок не найден")
 
-    if day_of_week < 1 or day_of_week > 6:
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="День недели должен быть от 1 до 6")
+    if not is_school_weekday(day_of_week):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"День недели должен быть от 1 до {len(get_school_days())}",
+        )
     if lesson_number < 1 or lesson_number > 8:
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Номер урока должен быть от 1 до 8")
 
@@ -334,6 +345,8 @@ async def delete_lesson_web(
     lesson = await db.get(Lesson, lesson_id)
     if not lesson:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Урок не найден")
+    if not is_school_weekday(lesson.day_of_week):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Урок не найден")
 
     affected_day = lesson.day_of_week
     await db.delete(lesson)
@@ -363,6 +376,9 @@ async def clone_lesson_web(
     current_user: User = Depends(get_current_admin_web),
     db: AsyncSession = Depends(get_db),
 ):
+    source = await db.get(Lesson, lesson_id)
+    if not source or not is_school_weekday(source.day_of_week):
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Урок не найден")
     try:
         cloned_lesson = await clone_lesson_record(db, lesson_id)
     except LessonNotFoundError:

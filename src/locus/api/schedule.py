@@ -7,6 +7,7 @@ from sqlalchemy.orm import selectinload
 from locus.api.deps import get_current_admin, get_current_user
 from locus.constants import WeekType
 from locus.database import get_db
+from locus.instance_settings import get_school_days, is_school_weekday
 from locus.models.lesson import Lesson
 from locus.models.subject import Subject
 from locus.models.user import User
@@ -27,7 +28,11 @@ async def list_schedule(
     db: AsyncSession = Depends(get_db),
 ):
     """List shared schedule lessons with optional filtering by day and week cycle."""
+    if day_of_week is not None and not is_school_weekday(day_of_week):
+        return []
+
     stmt = select(Lesson).options(selectinload(Lesson.subject))
+    stmt = stmt.where(Lesson.day_of_week.in_(get_school_days()))
 
     if day_of_week is not None:
         stmt = stmt.where(Lesson.day_of_week == day_of_week)
@@ -67,6 +72,11 @@ async def create_lesson(
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new shared lesson (admin only)."""
+    if not is_school_weekday(data.day_of_week):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"День недели должен быть от 1 до {len(get_school_days())}",
+        )
     subject = await db.get(Subject, data.subject_id)
     if not subject:
         raise HTTPException(
@@ -131,7 +141,7 @@ async def get_lesson(
     )
     res = await db.execute(stmt)
     lesson = res.scalar_one_or_none()
-    if not lesson:
+    if not lesson or not is_school_weekday(lesson.day_of_week):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Урок не найден",
@@ -154,10 +164,16 @@ async def update_lesson(
     )
     res = await db.execute(stmt)
     lesson = res.scalar_one_or_none()
-    if not lesson:
+    if not lesson or not is_school_weekday(lesson.day_of_week):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Урок не найден",
+        )
+
+    if data.day_of_week is not None and not is_school_weekday(data.day_of_week):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"День недели должен быть от 1 до {len(get_school_days())}",
         )
 
     if data.subject_id is not None and data.subject_id != lesson.subject_id:
@@ -214,7 +230,7 @@ async def delete_lesson(
 ):
     """Delete lesson (admin only)."""
     lesson = await db.get(Lesson, lesson_id)
-    if not lesson:
+    if not lesson or not is_school_weekday(lesson.day_of_week):
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Урок не найден",
@@ -232,6 +248,12 @@ async def clone_lesson(
     db: AsyncSession = Depends(get_db),
 ):
     """Clone an existing lesson with the other subgroup (admin only)."""
+    lesson = await db.get(Lesson, lesson_id)
+    if not lesson or not is_school_weekday(lesson.day_of_week):
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Урок не найден",
+        )
     try:
         return await clone_lesson_record(db, lesson_id)
     except LessonNotFoundError:

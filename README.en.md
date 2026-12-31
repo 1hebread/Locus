@@ -23,7 +23,7 @@ It combines a school-wide schedule and a single homework pool with individual pr
 - 📚 **Shared homework pool**: any authenticated user can add, edit or delete an assignment.
 - ✅ **Personal completion tracking**: each student has their own `TODO` / `DONE` status, stored in the isolated `homework_completions` table.
 - 👥 **Subgroup support**: split classes into subgroups (foreign languages, for example) across the schedule, homework and push notifications.
-- 🧹 **Duty roster**: who is on duty for each weekday, with optional binding to a user by login (`Ivan I. (ivan)`) and a highlight of your own line for today.
+- 🧹 **Duty roster**: who is on duty for each active school weekday, with optional binding to a user by login (`Ivan I. (ivan)`) and a highlight of your own line for today.
 - 🗓️ **Headman attendance**: a separate class roster and day-level marks (present, absent/unknown/left, late, excused, sick). Any authenticated user can view it; only the headman and administrators can edit. Student full names are encrypted at rest.
 - 🔔 **Web Push notifications**: background browser and PWA pushes (VAPID) on homework creation, update and deletion, filtered by subgroup and sent to every active user except the author of the change.
 - 📜 **Change history (audit log)**: a transparent trail of homework edits with the author, timestamp and changed fields (`homework_events`). The last editor is shown in the lesson modal, and the full feed is at `/admin/history`.
@@ -31,6 +31,7 @@ It combines a school-wide schedule and a single homework pool with individual pr
 - 🧹 **Automatic cleanup**: old assignments, audit entries and attendance marks are rotated out after a configurable retention period (`HOMEWORK_RETENTION_DAYS`); archived students without remaining marks are removed automatically.
 - 📱 **PWA and themes**: Black theme by default, a light theme, two pixel-art themes and system-preference tracking, installable to the home screen, with a floating navigation dock and iOS standalone tweaks.
 - 🎨 **Settings**: choose the theme in `/settings` (dark, light, system, pixel dark or pixel light); it applies instantly and is stored in the user profile.
+- ⚙️ **Instance configuration**: admins change shared settings in `/admin/settings` (timezone and the school week: 5, 6 or 7 days) without editing `.env` or redeploying; saved values override environment variables, and disabled weekdays are hidden from schedule, homework, attendance and duty.
 - ⚡ **Reactive UI without an SPA**: instant feedback and partial DOM updates through HTMX, no heavy client-side framework.
 - 💻 **Official CLI**: A console client, [LocusCLI](https://github.com/1hebread/LocusCLI) (written in Go), to view schedules and manage homework directly from the terminal.
 - 🔑 **Public REST API**: a full `/api/v1` with a daily summary (`/summary`), personal API keys (`lk_...`) and JWT, ready for bots and third-party integrations.
@@ -69,7 +70,8 @@ Fill in `.env`:
 - `ADMIN_USERNAME` — login of the initial administrator (used when initializing an empty database).
 - `ADMIN_PASSWORD` — password of the initial administrator (at least 8 characters).
 - `PORT` — web server port (default `8010`).
-- `TIMEZONE` — diary timezone (default `Asia/Almaty`).
+- `TIMEZONE` — diary timezone (default `Asia/Almaty`; admins can override it in `/admin/settings`).
+- `SIX_DAY_WEEK`, `SEVEN_DAY_WEEK` — default school week (`true`/`false`, default 6-day Mon–Sat; both `false` — Mon–Fri, both `true` — Mon–Sun; 7-day requires 6-day; admins can override them in `/admin/settings`).
 - `HOMEWORK_RETENTION_DAYS` — how long old assignments, audit entries and attendance marks are kept, in days (default `30`).
 - `VAPID_PUBLIC_KEY`, `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` — keys for Web Push notifications.
 

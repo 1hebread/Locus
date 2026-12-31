@@ -1068,7 +1068,7 @@ async def test_homework_on_other_dates_does_not_crash_modal_save(
 
 
 @pytest.mark.asyncio
-async def test_dashboard_weekend_advances_to_next_monday(
+async def test_dashboard_default_uses_active_school_day(
     client: AsyncClient,
     test_user: User,
     auth_token: str,
@@ -1080,17 +1080,17 @@ async def test_dashboard_weekend_advances_to_next_monday(
     settings = get_settings()
     client.cookies.set(settings.COOKIE_NAME, auth_token)
 
-    # 1. Saturday without lessons -> opens upcoming Monday (2026-10-26)
+    # 1. Saturday is an active school day in the default six-day week.
     saturday = date(2026, 10, 24)
     monkeypatch.setattr("locus.web.dashboard_routes.get_current_date", lambda: saturday)
     monkeypatch.setattr("locus.constants.get_current_date", lambda: saturday)
 
     res_sat = await client.get("/")
     assert res_sat.status_code == 200
-    assert "Понедельник" in res_sat.text
-    assert "26 октября" in res_sat.text
+    assert "Суббота" in res_sat.text
+    assert "24 октября" in res_sat.text
 
-    # 2. Sunday without lessons -> opens upcoming Monday (2026-10-26)
+    # 2. Sunday is disabled in the six-day week -> opens upcoming Monday.
     sunday = date(2026, 10, 25)
     monkeypatch.setattr("locus.web.dashboard_routes.get_current_date", lambda: sunday)
     monkeypatch.setattr("locus.constants.get_current_date", lambda: sunday)
@@ -1216,7 +1216,7 @@ async def test_vacation_web_crud(
 
 
 @pytest.mark.asyncio
-async def test_dashboard_vacation_banner_and_weekend_advances_to_monday(
+async def test_dashboard_vacation_banner_keeps_active_saturday(
     client: AsyncClient,
     test_user: User,
     auth_token: str,
@@ -1244,13 +1244,13 @@ async def test_dashboard_vacation_banner_and_weekend_advances_to_monday(
     monkeypatch.setattr("locus.web.dashboard_routes.get_current_date", lambda: saturday)
     monkeypatch.setattr("locus.constants.get_current_date", lambda: saturday)
 
-    # 1. Visiting / during vacation on weekend advances to Monday (2026-10-26)
+    # 1. Saturday is active in the default six-day week, even during vacation.
     res = await client.get("/")
     assert res.status_code == 200
-    assert "Понедельник" in res.text
-    assert "26 октября" in res.text
+    assert "Суббота" in res.text
+    assert "24 октября" in res.text
 
-    # 2. Compact vacation notice is rendered on Monday
+    # 2. Compact vacation notice is rendered on Saturday
     assert "Осенние каникулы" in res.text
     assert "24.10.2026 — 01.11.2026" in res.text
     assert "уроков нет" in res.text.lower()
@@ -1280,19 +1280,21 @@ async def test_dashboard_vacation_banner_and_weekend_advances_to_monday(
 
 
 @pytest.mark.asyncio
-async def test_sunday_lesson_modal_shows_no_homework_notice(
+async def test_sunday_lesson_modal_allows_homework_in_seven_day_week(
     client: AsyncClient,
     test_user: User,
     auth_token: str,
     test_subject: Subject,
     db_session,
 ):
-    """Opening modal for a Sunday lesson shows the notice and hides homework form."""
+    """In a seven-day week, Sunday lessons open an editable homework form."""
     from locus.config import get_settings
+    from locus.instance_settings import save_instance_settings
     from locus.models.lesson import Lesson
 
     settings = get_settings()
     client.cookies.set(settings.COOKIE_NAME, auth_token)
+    await save_instance_settings(db_session, {"seven_day_week": True})
 
     lesson = Lesson(
         subject_id=test_subject.id,
@@ -1309,8 +1311,8 @@ async def test_sunday_lesson_modal_shows_no_homework_notice(
     sunday_date = "2026-10-25"
     res = await client.get(f"/dashboard/lesson/{lesson.id}/modal?date={sunday_date}")
     assert res.status_code == 200
-    assert "На воскресенье домашние задания не задаются" in res.text
-    assert 'modal-hw-title' not in res.text
+    assert 'modal-hw-title' in res.text
+    assert "На воскресенье домашние задания не задаются" not in res.text
 
 
 @pytest.mark.asyncio
@@ -1876,18 +1878,16 @@ async def test_clone_lesson_web(
 
 
 @pytest.mark.asyncio
-async def test_vacation_spanning_weekend_does_not_show_weekend_tabs(
+async def test_dashboard_shows_configured_school_days(
     client: AsyncClient,
     test_user: User,
     auth_token: str,
-    test_subject: Subject,
     db_session,
     monkeypatch,
 ):
-    """Vacations covering Saturday and Sunday should not force weekend tabs/panes on desktop."""
+    """The desktop ribbon follows the configured school week, even on empty days."""
     from datetime import date
     from locus.config import get_settings
-    from locus.models.lesson import Lesson
     from locus.models.vacation import Vacation
 
     settings = get_settings()
@@ -1915,33 +1915,26 @@ async def test_vacation_spanning_weekend_does_not_show_weekend_tabs(
     assert 'id="desktop-day-pane-2026-10-26"' in res.text
     assert 'id="desktop-day-pane-2026-10-30"' in res.text
 
-    # Weekend panes/tabs must NOT appear simply due to vacation
-    assert 'data-day-tab="2026-10-31"' not in res.text
+    # Default six-day week: Saturday is a configured school day, Sunday is not.
+    assert 'data-day-tab="2026-10-31"' in res.text
+    assert 'id="desktop-day-pane-2026-10-31"' in res.text
     assert 'data-day-tab="2026-11-01"' not in res.text
-    assert 'id="desktop-day-pane-2026-10-31"' not in res.text
     assert 'id="desktop-day-pane-2026-11-01"' not in res.text
 
-    # But if explicitly selected (?date=2026-10-31), Saturday appears
+    # Explicitly selected Saturday appears too
     res_sat = await client.get("/?date=2026-10-31")
     assert res_sat.status_code == 200
     assert 'data-day-tab="2026-10-31"' in res_sat.text
     assert 'id="desktop-day-pane-2026-10-31"' in res_sat.text
-    # Sunday is still not selected and must not appear
     assert 'data-day-tab="2026-11-01"' not in res_sat.text
     assert 'id="desktop-day-pane-2026-11-01"' not in res_sat.text
 
-    # If Sunday has a scheduled lesson, it should appear
-    sunday_lesson = Lesson(
-        subject_id=test_subject.id,
-        day_of_week=7,
-        lesson_number=1,
-        start_time="10:00",
-        end_time="10:45",
-    )
-    db_session.add(sunday_lesson)
-    await db_session.commit()
+    # Seven-day week: Sunday is always shown, even without lessons or homework.
+    from locus.instance_settings import save_instance_settings
 
-    res_with_lesson = await client.get("/?date=2026-10-26")
-    assert res_with_lesson.status_code == 200
-    assert 'data-day-tab="2026-11-01"' in res_with_lesson.text
-    assert 'id="desktop-day-pane-2026-11-01"' in res_with_lesson.text
+    await save_instance_settings(db_session, {"seven_day_week": True})
+
+    res_seven_day = await client.get("/?date=2026-10-26")
+    assert res_seven_day.status_code == 200
+    assert 'data-day-tab="2026-11-01"' in res_seven_day.text
+    assert 'id="desktop-day-pane-2026-11-01"' in res_seven_day.text

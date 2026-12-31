@@ -2,6 +2,7 @@ from datetime import date, datetime, timedelta
 from typing import Any, List, Optional
 
 from locus.constants import MONTH_NAMES_GENITIVE, OPPOSITE_SUBGROUPS
+from locus.instance_settings import is_school_date, is_school_weekday
 
 
 def _format_next_date(next_date: date, start_time: str, today: date) -> str:
@@ -56,8 +57,8 @@ def _find_next_subject_lesson(
     # Search forward up to 120 days so vacation periods (including summer breaks) are cleanly skipped
     for offset in range(0, 120):
         candidate_date = today + timedelta(days=offset)
-        # Skip Sundays because homework cannot be assigned on Sundays
-        if candidate_date.isoweekday() == 7:
+        # Skip non-school days because homework cannot be assigned on them
+        if not is_school_date(candidate_date):
             continue
 
         if vacations and any(v.start_date <= candidate_date <= v.end_date for v in vacations):
@@ -120,6 +121,8 @@ def get_next_lesson_suggestion(
     """
     today = now.date()
     if vacations and any(v.start_date <= today <= v.end_date for v in vacations):
+        return None
+    if not is_school_weekday(today.isoweekday()):
         return None
 
     now_time = now.strftime("%H:%M")

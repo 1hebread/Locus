@@ -11,6 +11,7 @@ from locus.constants import (
     DAY_NAMES,
     get_current_date,
 )
+from locus.instance_settings import is_school_date
 from locus.models.attendance import AttendanceRecord
 from locus.models.duty_entry import DutyEntry
 from locus.models.student import Student
@@ -123,10 +124,11 @@ async def build_day(
 ) -> AttendanceDayOut:
     today = today or get_current_date()
     students = await load_students_for_day(db, target)
-    statuses = await load_statuses(db, target)
     vacation = await find_vacation(db, target)
+    weekday_is_school = is_school_date(target)
+    statuses = await load_statuses(db, target) if weekday_is_school else {}
 
-    is_school_day = target.isoweekday() <= 6 and vacation is None
+    is_school_day = weekday_is_school and vacation is None
 
     counts = {
         AttendanceStatus.PRESENT.value: 0,
@@ -182,8 +184,10 @@ async def mark_date_error(
     today = today or get_current_date()
     if target > today:
         return "Нельзя отмечать посещаемость на будущую дату"
-    if target.isoweekday() == 7:
-        return "В воскресенье занятий нет"
+    if not is_school_date(target):
+        if target.isoweekday() == 7:
+            return "В воскресенье занятий нет"
+        return "В этот день занятий нет"
     if await find_vacation(db, target):
         return "На эту дату приходятся каникулы"
     return None

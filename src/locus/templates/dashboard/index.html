@@ -27,13 +27,11 @@
         <!-- Previous week button -->
         <a href="/?date={{ prev_week_date_iso }}&subgroup={{ active_subgroup or 'all' }}"
            data-date-nav
-           class="flex items-center space-x-1.5 px-3 py-3.5 bg-brand-700 hover:bg-brand-800 border-r border-brand-800 transition shrink-0 group text-xs font-semibold text-on-accent/85 hover:text-on-accent"
-           title="Предыдущая неделя">
+           class="flex items-center justify-center px-3 py-3.5 bg-brand-700 hover:bg-brand-800 border-r border-brand-800 transition shrink-0 group text-xs font-semibold text-on-accent/85 hover:text-on-accent"
+           title="Предыдущая неделя" aria-label="Предыдущая неделя">
           <svg class="w-3.5 h-3.5 text-brand-200 group-hover:text-on-accent transition shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M15 19l-7-7 7-7" />
           </svg>
-          <span class="hidden xl:inline">Предыдущая неделя</span>
-          <span class="xl:hidden">Пред. неделя</span>
         </a>
 
         <!-- Days of week tabs -->
@@ -41,19 +39,19 @@
         <a href="/?date={{ day.date_iso }}&subgroup={{ active_subgroup or 'all' }}"
            data-date-nav
            data-day-tab="{{ day.date_iso }}"
-           class="flex-1 flex items-center justify-center px-2 py-3.5 border-r border-brand-800 uppercase tracking-wider text-center transition text-xs sm:text-sm lg:text-[15px]
+           title="{{ day.name }}"
+           class="flex-auto min-w-0 flex items-center justify-center px-2 py-3.5 border-r border-brand-800 uppercase tracking-wide text-center transition text-xs sm:text-sm lg:text-[15px]
                   {% if day.is_selected %}bg-brand-500 text-on-accent font-black shadow-inner{% else %}bg-transparent hover:bg-brand-600 text-on-accent/90 hover:text-on-accent font-extrabold{% endif %}">
-          <span>{{ day.name_upper }}</span>
+          <span class="hidden xl:inline">{{ day.name_upper }}</span>
+          <span class="xl:hidden">{{ day.short_name }}</span>
         </a>
         {% endfor %}
 
         <!-- Next week button -->
         <a href="/?date={{ next_week_date_iso }}&subgroup={{ active_subgroup or 'all' }}"
            data-date-nav
-           class="flex items-center space-x-1.5 px-3 py-3.5 bg-brand-700 hover:bg-brand-800 border-l border-brand-800 transition shrink-0 group text-xs font-semibold text-on-accent/85 hover:text-on-accent"
-           title="Следующая неделя">
-          <span class="hidden xl:inline">Следующая неделя</span>
-          <span class="xl:hidden">След. неделя</span>
+           class="flex items-center justify-center px-3 py-3.5 bg-brand-700 hover:bg-brand-800 border-l border-brand-800 transition shrink-0 group text-xs font-semibold text-on-accent/85 hover:text-on-accent"
+           title="Следующая неделя" aria-label="Следующая неделя">
           <svg class="w-3.5 h-3.5 text-brand-200 group-hover:text-on-accent transition shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" d="M9 5l7 7-7 7" />
           </svg>
@@ -240,7 +238,7 @@
 
     <!-- 1. Sticky Mobile Day Ribbon (Pinned at top with safe-area spacing and solid theme surface) -->
     <div id="mobile-sticky-days" class="sticky-mobile-days-bar -mx-3.5 px-3.5 pb-2.5 bg-surface-card border-b border-edge/80 select-none">
-      <div class="grid grid-cols-7 gap-1 text-center" id="mobile-day-tabs">
+      <div class="grid gap-1 text-center" id="mobile-day-tabs" style="grid-template-columns: repeat({{ week_days|length }}, minmax(0, 1fr));">
         {% set initial_active_day = today_day_num if is_current_week else 1 %}
         {% for day in week_days %}
         {% set is_active = (day.day_num == initial_active_day) %}

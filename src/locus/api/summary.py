@@ -10,6 +10,7 @@ from locus.api.deps import get_current_user
 from locus.constants import DAY_NAMES, get_current_date
 from locus.database import get_db
 from locus.homework_status import attach_statuses
+from locus.instance_settings import is_school_date
 from locus.models.homework import Homework
 from locus.models.lesson import Lesson
 from locus.models.user import User
@@ -66,6 +67,10 @@ async def day_summary(
     # No regular lessons during vacations: show homework as unassigned instead
     if vacation:
         lessons = []
+    # Hidden school days expose neither lessons nor homework
+    if not is_school_date(target):
+        lessons = []
+        homeworks = []
 
     hw_by_lesson: dict[int, list[Homework]] = {lesson.id: [] for lesson in lessons}
     unassigned: list[Homework] = []
