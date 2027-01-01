@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from locus.attendance import apply_marks, build_day, mark_date_error
+from locus.attendance import apply_marks, build_day, bump_day_version, mark_date_error
 from locus.api.deps import get_current_headman, get_current_user
 from locus.constants import get_current_date
 from locus.database import get_db
@@ -64,5 +64,8 @@ async def update_attendance(
 
         await apply_marks(db, target_date, payload.marks, current_user.id)
         await db.commit()
+        bump_day_version(target_date)
 
-    return await build_day(db, target_date, can_edit=True, today=today)
+    return await build_day(
+        db, target_date, can_edit=True, today=today, vacation=None
+    )

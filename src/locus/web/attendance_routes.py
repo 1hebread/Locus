@@ -1,13 +1,17 @@
 from datetime import date, timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, Response, status
 from fastapi.responses import HTMLResponse, RedirectResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from locus.api.deps import get_current_headman_web, get_current_user_web
 from locus.attendance import (
+    ABSENT_REPORT_REASONS,
     RosterTextError,
     build_day,
+    build_day_summary,
+    bump_day_version,
+    day_version,
     get_active_student,
     mark_date_error,
     mark_unmarked,
@@ -26,6 +30,7 @@ from locus.constants import (
 from locus.database import get_db
 from locus.instance_settings import next_school_date, previous_school_date
 from locus.models.user import User
+from locus.schemas.attendance import AttendanceStudentOut
 from locus.templates_config import templates
 
 router = APIRouter(prefix="/attendance", tags=["Web Attendance"])
@@ -101,16 +106,6 @@ def _count_values(day) -> dict[str, int]:
     return {key: getattr(day.counts, key) for key, _, _ in COUNT_ITEMS}
 
 
-ABSENT_REPORT_REASONS = {
-    AttendanceStatus.TRUANT.value: "прогул",
-    AttendanceStatus.ABSENT_UNKNOWN.value: "неизвестно",
-    AttendanceStatus.RELEASED.value: "отпустили",
-    AttendanceStatus.LEFT.value: "ушёл",
-    AttendanceStatus.EXCUSED.value: "уважительная причина",
-    AttendanceStatus.SICK.value: "болеет",
-}
-
-
 def _absent_report(day) -> str:
     """Names of everyone missing today with a plain-language reason."""
     return "\n".join(
@@ -120,17 +115,26 @@ def _absent_report(day) -> str:
     )
 
 
-def _day_context(day) -> dict:
+def _roster_text(day) -> str:
+    return "\n".join(student.full_name for student in day.students if student.is_active)
+
+
+def _day_context(
+    day,
+    absent_report: str | None = None,
+    version: int | None = None,
+) -> dict:
     return {
         "day": day,
         "selected_iso": day.date.isoformat(),
+        "day_version": day_version(day.date) if version is None else version,
         "status_options": STATUS_OPTIONS,
         "fill_options": FILL_OPTIONS,
         "status_labels": ATTENDANCE_STATUS_LABELS,
         "count_items": COUNT_ITEMS,
         "count_values": _count_values(day),
         "absence_values": [status.value for status in ATTENDANCE_ABSENCE_STATUSES],
-        "absent_report": _absent_report(day),
+        "absent_report": _absent_report(day) if absent_report is None else absent_report,
     }
 
 
@@ -141,11 +145,13 @@ async def _page_context(
     today: date,
 ) -> dict:
     is_manager = current_user.is_headman or current_user.is_admin
+    # Read the version before the snapshot: a missed update is worse than a refetch.
+    version = day_version(target)
     day = await build_day(db, target, can_edit=is_manager, today=today)
     return {
         "current_user": current_user,
         "active_page": "attendance",
-        **_day_context(day),
+        **_day_context(day, version=version),
         "today_iso": today.isoformat(),
         "prev_date": previous_school_date(day.date - timedelta(days=1)).isoformat(),
         "next_date": next_school_date(day.date + timedelta(days=1)).isoformat(),
@@ -156,9 +162,7 @@ async def _page_context(
         "is_manager": is_manager,
         "is_today": day.date == today,
         "is_future": day.date > today,
-        "roster_text": "\n".join(
-            student.full_name for student in day.students if student.is_active
-        ),
+        "roster_text": _roster_text(day),
     }
 
 
@@ -187,6 +191,7 @@ async def mark_student(
     student_id: int,
     raw_date: str = Query(alias="date"),
     status_value: AttendanceStatus = Query(alias="status"),
+    raw_prev: str | None = Query(default=None, alias="prev"),
     current_user: User = Depends(get_current_headman_web),
     db: AsyncSession = Depends(get_db),
 ):
@@ -206,28 +211,70 @@ async def mark_student(
             detail="Ученик не найден",
         )
 
-    await toggle_mark(db, target, student_id, status_value.value, current_user.id)
-    await db.commit()
-
-    day = await build_day(db, target, can_edit=True, today=today)
-    marked_student = next(
-        (item for item in day.students if item.id == student_id),
-        None,
-    )
-    if marked_student is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Ученик не найден",
+    if raw_prev is None:
+        record = await toggle_mark(
+            db, target, student_id, status_value.value, current_user.id
         )
+    else:
+        record = await toggle_mark(
+            db,
+            target,
+            student_id,
+            status_value.value,
+            current_user.id,
+            expected=raw_prev or None,
+        )
+    await db.commit()
+    bump_day_version(target)
+    version = day_version(target)
 
+    summary = await build_day_summary(db, target, can_edit=True)
+    marked_student = AttendanceStudentOut(
+        id=student.id,
+        full_name=student.full_name,
+        is_active=True,
+        status=record.status if record else None,
+    )
     return templates.TemplateResponse(
         request=request,
         name="attendance/student_row.html",
         context={
             "current_user": current_user,
-            **_day_context(day),
+            **_day_context(
+                summary, absent_report=summary.absent_report, version=version
+            ),
             "student": marked_student,
             "include_row_parts": True,
+        },
+    )
+
+
+@router.get("/sync", response_class=HTMLResponse)
+async def sync_day(
+    request: Request,
+    raw_date: str | None = Query(default=None, alias="date"),
+    v: int = Query(default=-1),
+    current_user: User = Depends(get_current_headman_web),
+    db: AsyncSession = Depends(get_db),
+):
+    target = _parse_date(raw_date)
+    version = day_version(target)
+    if v == version:
+        return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+    today = get_current_date()
+    day = await build_day(db, target, can_edit=True, today=today)
+    return templates.TemplateResponse(
+        request=request,
+        name="attendance/sync.html",
+        context={
+            "current_user": current_user,
+            **_day_context(day, version=version),
+            "is_manager": True,
+            "roster_text": _roster_text(day),
+            "oob_list": True,
+            "oob_counts": True,
+            "oob_roster": True,
         },
     )
 
@@ -254,19 +301,26 @@ async def fill_present(
             detail="Некорректный статус",
         )
 
-    await mark_unmarked(db, target, AttendanceStatus(status_value), current_user.id)
+    marked = await mark_unmarked(
+        db, target, AttendanceStatus(status_value), current_user.id
+    )
     await db.commit()
+    if marked:
+        bump_day_version(target)
+    version = day_version(target)
 
     if request.headers.get("HX-Request") != "true":
         return _redirect_day(target)
 
-    day = await build_day(db, target, can_edit=True, today=get_current_date())
+    day = await build_day(
+        db, target, can_edit=True, today=get_current_date(), vacation=None
+    )
     return templates.TemplateResponse(
         request=request,
         name="attendance/list.html",
         context={
             "current_user": current_user,
-            **_day_context(day),
+            **_day_context(day, version=version),
             "oob_list": True,
             "oob_counts": True,
         },
@@ -289,4 +343,5 @@ async def save_roster(
         return _redirect_day(target, error=str(exc))
 
     await db.commit()
+    bump_day_version(target)
     return _redirect_day(target)

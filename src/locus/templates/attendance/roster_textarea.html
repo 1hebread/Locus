@@ -1,0 +1,3 @@
+<textarea id="class-roster-text" name="text" rows="12" maxlength="20000"{% if oob_roster is defined and oob_roster %} hx-swap-oob="outerHTML"{% endif %}
+          class="w-full resize-y rounded-xl border border-edge-strong/80 bg-surface-subtle px-3.5 py-2.5 text-sm leading-6 text-fg placeholder-fg-faint focus:outline-none focus:ring-1 focus:ring-accent-line"
+          placeholder="Иванов Иван&#10;Петров Пётр">{{ roster_text }}</textarea>

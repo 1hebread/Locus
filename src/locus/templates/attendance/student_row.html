@@ -50,7 +50,7 @@
                   role="menuitemradio"
                   aria-checked="{% if student.status == child.value %}true{% else %}false{% endif %}"
                   title="{{ child.label }}{% if student.status == child.value %} — нажмите, чтобы снять{% endif %}"
-                  hx-post="/attendance/{{ student.id }}/mark?date={{ selected_iso }}&status={{ child.value }}"
+                  hx-post="/attendance/{{ student.id }}/mark?date={{ selected_iso }}&status={{ child.value }}&prev={{ student.status or '' }}"
                   hx-target="closest [data-attendance-row]"
                   hx-swap="outerHTML"
                   hx-disabled-elt="this"
@@ -63,7 +63,7 @@
       </div>
       {% else %}
       <button type="button"
-              hx-post="/attendance/{{ student.id }}/mark?date={{ selected_iso }}&status={{ option.value }}"
+              hx-post="/attendance/{{ student.id }}/mark?date={{ selected_iso }}&status={{ option.value }}&prev={{ student.status or '' }}"
               hx-target="closest [data-attendance-row]"
               hx-swap="outerHTML"
               hx-disabled-elt="this"

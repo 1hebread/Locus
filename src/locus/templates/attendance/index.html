@@ -86,25 +86,16 @@
 
   {% include "attendance/counts.html" %}
 
-  {% if day.students %}
-  {% include "attendance/list.html" %}
-  {% else %}
-  <div class="rounded-2xl border border-dashed border-edge-strong/70 bg-surface-raised p-6 text-center">
-    <div class="mx-auto flex h-10 w-10 items-center justify-center rounded-full bg-surface-strong text-fg-subtle">
-      <svg class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-        <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 20h5v-2a3 3 0 00-5.356-1.857M17 20H7m10 0v-2c0-.656-.126-1.283-.356-1.857M7 20H2v-2a3 3 0 015.356-1.857M7 20v-2c0-.656.126-1.283.356-1.857m0 0a5.002 5.002 0 019.288 0M15 7a3 3 0 11-6 0 3 3 0 016 0z" />
-      </svg>
-    </div>
-    <p class="mt-3 text-sm font-semibold text-fg">Список класса пуст</p>
-    <p class="mt-1 text-xs text-fg-subtle">Добавьте учеников, чтобы отмечать посещаемость.</p>
-    {% if is_manager %}
-    <button onclick="openModal('class-list-modal')"
-            class="mt-4 inline-flex items-center rounded-xl bg-accent px-4 py-2 text-sm font-semibold text-on-accent shadow-md shadow-accent/20 transition hover:bg-accent-hover">
-      Добавить учеников
-    </button>
-    {% endif %}
-  </div>
+  {% if is_manager and day.is_editable %}
+  <div id="attendance-sync"
+       class="hidden"
+       hx-get="/attendance/sync?date={{ selected_iso }}"
+       hx-trigger="every 5s [document.visibilityState === 'visible']"
+       hx-swap="none"
+       hx-vals='js:{v: document.getElementById("attendance-counts").dataset.version}'></div>
   {% endif %}
+
+  {% include "attendance/list.html" %}
 
 </div>
 {% endblock %}
@@ -131,9 +122,7 @@
           data-active-students="{{ 'true' if roster_text else 'false' }}"
           onsubmit="return confirmEmptyRoster(this)">
       <input type="hidden" name="date" value="{{ selected_iso }}">
-      <textarea id="class-roster-text" name="text" rows="12" maxlength="20000"
-                class="w-full resize-y rounded-xl border border-edge-strong/80 bg-surface-subtle px-3.5 py-2.5 text-sm leading-6 text-fg placeholder-fg-faint focus:outline-none focus:ring-1 focus:ring-accent-line"
-                placeholder="Иванов Иван&#10;Петров Пётр">{{ roster_text }}</textarea>
+      {% include "attendance/roster_textarea.html" %}
       <div class="space-y-1 text-xs leading-relaxed text-fg-subtle">
         <p>Порядок не важен — список сортируется по алфавиту. Если в классе есть тёзки, добавьте инициалы или номер.</p>
         <p class="text-[11px] text-fg-faint">Убранные ученики скрываются, но их прошлые отметки сохраняются. Пустое поле архивирует всех.</p>

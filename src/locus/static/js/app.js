@@ -1506,6 +1506,13 @@ async function navigateToPage(targetUrl, push = true) {
       throw new Error('Unexpected page structure');
     }
 
+    // Abort in-flight HTMX requests so stale OOB swaps can't hit the new page.
+    if (window.htmx) {
+      main.querySelectorAll('[hx-get],[hx-post],[hx-put],[hx-patch],[hx-delete]').forEach((el) => {
+        window.htmx.trigger(el, 'htmx:abort');
+      });
+    }
+
     // Swap content, keeping page-specific <main> classes (padding)
     main.className = newMain.className.replace(/\banimate-fade-in\b/g, '').trim();
     main.innerHTML = newMain.innerHTML;
@@ -2821,4 +2828,12 @@ document.addEventListener('click', (e) => {
 
 document.addEventListener('htmx:afterSwap', () => {
   if (document.querySelector('[data-attendance-filter]')) applyAttendanceFilter();
+});
+
+// Don't overwrite the roster textarea while a manager is editing it.
+document.addEventListener('htmx:oobBeforeSwap', (event) => {
+  const target = event.detail.target;
+  if (target && target.id === 'class-roster-text' && document.activeElement === target) {
+    event.detail.shouldSwap = false;
+  }
 });

@@ -413,6 +413,7 @@ async def test_attendance_web_regular_user_read_only(
     assert "Список класса" not in res.text
     assert "Только просмотр" in res.text
     assert "Остальные" not in res.text
+    assert 'id="attendance-sync"' not in res.text
 
 
 @pytest.mark.asyncio
@@ -769,3 +770,160 @@ async def test_attendance_web_regular_user_cannot_edit_roster(
     assert (
         await db_session.scalar(select(func.count()).select_from(Student))
     ) == 0
+
+
+@pytest.mark.asyncio
+async def test_attendance_web_stale_click_keeps_other_mark(
+    client, db_session, headman_user, headman_token, fixed_today
+):
+    (student,) = await add_students(db_session, "Иванов Иван")
+    set_session_cookie(client, headman_token)
+    base = f"/attendance/{student.id}/mark?date={TODAY.isoformat()}"
+
+    # Both editors saw an unmarked row; the second click must not toggle it off.
+    res = await client.post(f"{base}&status=PRESENT&prev=")
+    assert res.status_code == 200
+    res = await client.post(f"{base}&status=PRESENT&prev=")
+    assert res.status_code == 200
+    db_session.expire_all()
+    record = await db_session.scalar(select(AttendanceRecord))
+    assert record is not None
+    assert record.status == "PRESENT"
+
+    # Stale "clear PRESENT" must not delete a mark already changed to LATE.
+    record.status = "LATE"
+    await db_session.commit()
+    res = await client.post(f"{base}&status=PRESENT&prev=PRESENT")
+    assert res.status_code == 200
+    db_session.expire_all()
+    record = await db_session.scalar(select(AttendanceRecord))
+    assert record.status == "LATE"
+
+    # A fresh click on the current status still clears it.
+    res = await client.post(f"{base}&status=LATE&prev=LATE")
+    assert res.status_code == 200
+    assert (
+        await db_session.scalar(select(func.count()).select_from(AttendanceRecord))
+    ) == 0
+
+    # Stale clear after the mark is already gone must not recreate it.
+    res = await client.post(f"{base}&status=PRESENT&prev=PRESENT")
+    assert res.status_code == 200
+    assert (
+        await db_session.scalar(select(func.count()).select_from(AttendanceRecord))
+    ) == 0
+
+
+@pytest.mark.asyncio
+async def test_attendance_web_sync_only_returns_changed_day(
+    client, db_session, headman_token, fixed_today
+):
+    from locus.attendance import day_version
+
+    (student,) = await add_students(db_session, "Иванов Иван")
+    set_session_cookie(client, headman_token)
+
+    page = await client.get("/attendance")
+    assert 'id="attendance-sync"' in page.text
+    version = day_version(TODAY)
+    assert f'data-version="{version}"' in page.text
+
+    res = await client.get(f"/attendance/sync?date={TODAY.isoformat()}&v={version}")
+    assert res.status_code == 204
+
+    res = await client.post(
+        f"/attendance/{student.id}/mark?date={TODAY.isoformat()}&status=PRESENT&prev="
+    )
+    assert res.status_code == 200
+    new_version = day_version(TODAY)
+    assert new_version != version
+    assert f'data-version="{new_version}"' in res.text
+
+    res = await client.get(f"/attendance/sync?date={TODAY.isoformat()}&v={version}")
+    assert res.status_code == 200
+    assert 'id="attendance-list"' in res.text
+    assert 'hx-swap-oob="outerHTML"' in res.text
+    assert f'data-version="{new_version}"' in res.text
+    assert "border-accent-line/80 bg-accent/25 text-accent-ink" in res.text
+    assert 'id="class-roster-text"' in res.text
+    assert 'hx-swap-oob="outerHTML"' in res.text
+
+
+@pytest.mark.asyncio
+async def test_attendance_web_sync_requires_manager(
+    client, db_session, regular_token, fixed_today
+):
+    set_session_cookie(client, regular_token)
+
+    res = await client.get(f"/attendance/sync?date={TODAY.isoformat()}&v=0")
+
+    assert res.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_attendance_web_empty_roster_state_is_syncable(
+    client, db_session, headman_token, fixed_today
+):
+    from locus.attendance import day_version
+
+    set_session_cookie(client, headman_token)
+    page = await client.get("/attendance")
+    assert "Список класса пуст" in page.text
+    assert 'id="attendance-list"' in page.text
+    version = day_version(TODAY)
+
+    res = await client.post(
+        "/attendance/students",
+        data={"text": "Иванов Иван", "date": TODAY.isoformat()},
+        follow_redirects=False,
+    )
+    assert res.status_code == 303
+
+    res = await client.get(f"/attendance/sync?date={TODAY.isoformat()}&v={version}")
+    assert res.status_code == 200
+    assert "Иванов Иван" in res.text
+    assert "Список класса пуст" not in res.text
+
+
+@pytest.mark.asyncio
+async def test_attendance_api_batch_sets_updates_and_clears(
+    client, db_session, headman_auth_headers, fixed_today
+):
+    first, second, third = await add_students(
+        db_session, "Первый Ученик", "Второй Ученик", "Третий Ученик"
+    )
+    url = f"/api/v1/attendance/{TODAY.isoformat()}"
+
+    res = await client.put(
+        url,
+        json={
+            "marks": [
+                {"student_id": second.id, "status": "PRESENT"},
+                {"student_id": third.id, "status": "LATE"},
+            ]
+        },
+        headers=headman_auth_headers,
+    )
+    assert res.status_code == 200
+
+    res = await client.put(
+        url,
+        json={
+            "marks": [
+                {"student_id": first.id, "status": "SICK"},
+                {"student_id": second.id, "status": "LATE"},
+                {"student_id": third.id, "status": None},
+            ]
+        },
+        headers=headman_auth_headers,
+    )
+    assert res.status_code == 200
+    statuses = {item["id"]: item["status"] for item in res.json()["students"]}
+    assert statuses == {
+        first.id: "SICK",
+        second.id: "LATE",
+        third.id: None,
+    }
+    assert res.json()["counts"]["sick"] == 1
+    assert res.json()["counts"]["late"] == 1
+    assert res.json()["counts"]["unmarked"] == 1
