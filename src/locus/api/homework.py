@@ -18,7 +18,12 @@ from locus.homework_audit import (
     snapshot,
     snapshot_changes,
 )
-from locus.homework_rules import LESSON_SLOT_TAKEN, lesson_homework_exists
+from locus.homework_rules import (
+    LESSON_SLOT_TAKEN,
+    LESSON_SUBJECT_MISMATCH,
+    lesson_homework_exists,
+    subject_has_subgroups,
+)
 from locus.homework_status import attach_status, attach_statuses, set_status
 from locus.instance_settings import is_school_date, is_school_weekday
 from locus.models.homework import Homework
@@ -123,6 +128,11 @@ async def create_homework(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Выбранный урок не найден",
             )
+        if lesson.subject_id != subject.id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=LESSON_SUBJECT_MISMATCH,
+            )
         if data.subgroup is not None and lesson.subgroup is not None and str(data.subgroup) != str(lesson.subgroup):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -147,15 +157,8 @@ async def create_homework(
             detail=LESSON_SLOT_TAKEN,
         )
 
-    if resolved_subgroup is not None:
-        has_subgroups = bool(subject.teacher2_name and subject.teacher2_name.strip())
-        if not has_subgroups:
-            sub_lesson = await db.execute(
-                select(Lesson.id).where(Lesson.subject_id == subject.id, Lesson.subgroup.is_not(None)).limit(1)
-            )
-            has_subgroups = sub_lesson.scalar_one_or_none() is not None
-        if not has_subgroups:
-            resolved_subgroup = None
+    if resolved_subgroup is not None and not await subject_has_subgroups(db, subject):
+        resolved_subgroup = None
 
     hw = Homework(
         subject_id=data.subject_id,
@@ -255,29 +258,27 @@ async def update_homework(
                 detail="Выбранный предмет не найден",
             )
 
-    if data.lesson_id is not None:
-        lesson = await db.get(Lesson, data.lesson_id)
-        if not lesson or not is_school_weekday(lesson.day_of_week):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="Выбранный урок не найден",
-            )
-
     update_dict = data.model_dump(exclude_unset=True)
+    target_subject_id = update_dict.get("subject_id", hw.subject_id)
 
     target_lesson_id = update_dict.get("lesson_id", hw.lesson_id)
     target_lesson = None
     if target_lesson_id is not None:
         target_lesson = await db.get(Lesson, target_lesson_id)
-        if target_lesson and not is_school_weekday(target_lesson.day_of_week):
+        if not target_lesson or not is_school_weekday(target_lesson.day_of_week):
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail="Выбранный урок не найден",
             )
-        if target_lesson and target_lesson.subgroup is not None:
-            if "subgroup" not in update_dict:
+        if target_lesson.subject_id != target_subject_id:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=LESSON_SUBJECT_MISMATCH,
+            )
+        if target_lesson.subgroup is not None:
+            if update_dict.get("subgroup") is None:
                 update_dict["subgroup"] = target_lesson.subgroup
-            elif update_dict["subgroup"] is not None and str(update_dict["subgroup"]) != str(target_lesson.subgroup):
+            elif str(update_dict["subgroup"]) != str(target_lesson.subgroup):
                 raise HTTPException(
                     status_code=status.HTTP_400_BAD_REQUEST,
                     detail="Подгруппа задания не совпадает с подгруппой урока",
@@ -311,16 +312,10 @@ async def update_homework(
             detail=LESSON_SLOT_TAKEN,
         )
 
-    if "subgroup" in update_dict and update_dict["subgroup"] is not None:
-        target_subject_id = update_dict.get("subject_id", hw.subject_id)
+    target_subgroup = update_dict.get("subgroup", hw.subgroup)
+    if target_subgroup is not None:
         target_subject = await db.get(Subject, target_subject_id)
-        has_subgroups = bool(target_subject and target_subject.teacher2_name and target_subject.teacher2_name.strip())
-        if not has_subgroups:
-            sub_lesson = await db.execute(
-                select(Lesson.id).where(Lesson.subject_id == target_subject_id, Lesson.subgroup.is_not(None)).limit(1)
-            )
-            has_subgroups = sub_lesson.scalar_one_or_none() is not None
-        if not has_subgroups:
+        if not target_subject or not await subject_has_subgroups(db, target_subject):
             update_dict["subgroup"] = None
 
     new_status = update_dict.pop("status", None)

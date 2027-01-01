@@ -1,5 +1,5 @@
 from datetime import date
-from typing import Optional
+from typing import Any, Optional
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 
@@ -34,11 +34,16 @@ class VacationUpdate(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def validate_name(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None:
-            v = v.strip()
-            if not v:
-                raise ValueError("Название каникул не может быть пустым")
+    def validate_name(cls, v: Optional[str]) -> str:
+        if v is None or not v.strip():
+            raise ValueError("Название каникул не может быть пустым")
+        return v.strip()
+
+    @field_validator("start_date", "end_date")
+    @classmethod
+    def check_not_none(cls, v: Any, info) -> date:
+        if v is None:
+            raise ValueError(f"Поле '{info.field_name}' не может быть пустым")
         return v
 
     @model_validator(mode="after")

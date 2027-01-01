@@ -65,13 +65,10 @@ class SubjectUpdate(BaseModel):
 
     @field_validator("name")
     @classmethod
-    def validate_name(cls, v: Optional[str]) -> Optional[str]:
-        if v is not None:
-            v = v.strip()
-            if not v:
-                raise ValueError("Название предмета не может быть пустым")
-            return v
-        return None
+    def validate_name(cls, v: Optional[str]) -> str:
+        if v is None or not v.strip():
+            raise ValueError("Название предмета не может быть пустым")
+        return v.strip()
 
     @field_validator("teacher_name", "room", "teacher2_name", "room2")
     @classmethod

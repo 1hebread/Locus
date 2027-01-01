@@ -3,6 +3,7 @@ from typing import Optional
 from fastapi import APIRouter, BackgroundTasks, Depends, Form, HTTPException, Query, Request
 from fastapi.responses import HTMLResponse
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -33,7 +34,11 @@ from locus.homework_audit import (
     snapshot,
     snapshot_changes,
 )
-from locus.homework_rules import homework_date_error
+from locus.homework_rules import (
+    HOMEWORK_TITLE_MAX_LENGTH,
+    LESSON_SLOT_TAKEN,
+    homework_date_error,
+)
 from locus.homework_status import attach_status, attach_statuses, set_status
 from locus.instance_settings import (
     is_school_date,
@@ -51,6 +56,24 @@ from locus.subgroup_helpers import build_user_subgroup_filter, user_matches_subg
 from locus.templates_config import templates
 
 router = APIRouter(tags=["Dashboard"])
+
+
+async def _flush_homework(db: AsyncSession) -> None:
+    try:
+        await db.flush()
+    except IntegrityError:
+        # Unique index (lesson_id, due_date) caught a concurrent duplicate.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=LESSON_SLOT_TAKEN)
+
+
+async def _commit_homework(db: AsyncSession) -> None:
+    try:
+        await db.commit()
+    except IntegrityError:
+        # Unique index (lesson_id, due_date) caught a concurrent duplicate.
+        await db.rollback()
+        raise HTTPException(status_code=409, detail=LESSON_SLOT_TAKEN)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -421,6 +444,9 @@ async def get_lesson_modal(
             unassigned_stmt = unassigned_stmt.where(
                 (Homework.subgroup.is_(None)) | (Homework.subgroup == allowed_subgroup)
             )
+        user_filter = build_user_subgroup_filter(current_user, Homework.subgroup)
+        if user_filter is not None:
+            unassigned_stmt = unassigned_stmt.where(user_filter)
         unassigned_stmt = unassigned_stmt.order_by(Homework.id.desc())
         unassigned_res = await db.execute(unassigned_stmt)
         hw = unassigned_res.scalars().first()
@@ -554,12 +580,21 @@ async def save_lesson_homework(
     unassigned_removed_id: Optional[int] = None
     status_val = HomeworkStatus.DONE.value if is_done else HomeworkStatus.TODO.value
     clean_title = title.strip() if title else ""
+    if len(clean_title) > HOMEWORK_TITLE_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Текст задания не должен превышать {HOMEWORK_TITLE_MAX_LENGTH} символов",
+        )
 
     hw = None
     if effective_hw_id:
         hw_stmt = select(Homework).where(Homework.id == effective_hw_id)
         hw = (await db.execute(hw_stmt)).scalar_one_or_none()
-        if hw and (hw.due_date != target_date or (hw.lesson_id is not None and hw.lesson_id != lesson.id)):
+        if hw and (
+            hw.due_date != target_date
+            or hw.subject_id != lesson.subject_id
+            or (hw.lesson_id is not None and hw.lesson_id != lesson.id)
+        ):
             hw = None
     if not hw:
         hw_stmt = (
@@ -632,8 +667,9 @@ async def save_lesson_homework(
                     subgroup=target.subgroup,
                 )
                 db.add(target_hw)
-                await db.flush()
-                await set_status(db, target_hw.id, current_user.id, HomeworkStatus.TODO.value)
+                await _flush_homework(db)
+                new_status = HomeworkStatus.TODO.value if forward else status_val
+                await set_status(db, target_hw.id, current_user.id, new_status)
                 log_homework_event(
                     db, current_user, ACTION_CREATED, target_hw.id, snapshot_changes(target_hw)
                 )
@@ -643,11 +679,14 @@ async def save_lesson_homework(
                 target_hw.title = clean_title
                 target_hw.lesson_id = target.id
                 target_hw.subgroup = target.subgroup
+                await _flush_homework(db)
                 changes = diff(before, snapshot(target_hw))
                 if changes:
                     log_homework_event(db, current_user, ACTION_UPDATED, target_hw.id, changes)
                     notifications.append((ACTION_UPDATED, target_hw))
-        await db.commit()
+                if not forward:
+                    await set_status(db, target_hw.id, current_user.id, status_val)
+        await _commit_homework(db)
         for act, target_hw in notifications:
             notify_homework_change(
                 background, current_user, act, target_hw.id, target_hw.title, lesson.subject.name, target_hw.subgroup, target_hw.due_date
@@ -682,6 +721,7 @@ async def save_lesson_homework(
             hw.title = clean_title
             hw.lesson_id = lesson.id
             hw.subgroup = lesson.subgroup
+            await _flush_homework(db)
             changes = diff(before, snapshot(hw))
             if changes:
                 log_homework_event(db, current_user, ACTION_UPDATED, hw.id, changes)
@@ -689,7 +729,7 @@ async def save_lesson_homework(
                 await set_status(db, hw.id, current_user.id, status_val)
             if was_unassigned:
                 unassigned_removed_id = hw.id
-            await db.commit()
+            await _commit_homework(db)
             if changes:
                 notify_homework_change(
                     background, current_user, ACTION_UPDATED, hw.id, hw.title, lesson.subject.name, hw.subgroup, hw.due_date
@@ -703,13 +743,13 @@ async def save_lesson_homework(
             subgroup=lesson.subgroup,
         )
         db.add(new_hw)
-        await db.flush()
+        await _flush_homework(db)
         new_status = HomeworkStatus.TODO.value if forward else status_val
         await set_status(db, new_hw.id, current_user.id, new_status)
         log_homework_event(
             db, current_user, ACTION_CREATED, new_hw.id, snapshot_changes(new_hw)
         )
-        await db.commit()
+        await _commit_homework(db)
         notify_homework_change(
             background, current_user, ACTION_CREATED, new_hw.id, new_hw.title, lesson.subject.name, new_hw.subgroup, new_hw.due_date
         )

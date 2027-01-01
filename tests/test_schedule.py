@@ -3,6 +3,8 @@ from httpx import AsyncClient
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from locus.models.homework import Homework
+from locus.models.lesson import Lesson
 from locus.models.subject import Subject
 from tests.helpers import next_valid_due_date
 
@@ -37,6 +39,13 @@ async def test_subject_crud(client: AsyncClient, auth_headers: dict):
     )
     assert res_update.status_code == 200
     assert res_update.json()["room"] == "205"
+
+    res_update_null = await client.put(
+        f"/api/v1/subjects/{subj_id}",
+        headers=auth_headers,
+        json={"name": None},
+    )
+    assert res_update_null.status_code == 422
 
     # Delete subject
     res_delete = await client.delete(f"/api/v1/subjects/{subj_id}", headers=auth_headers)
@@ -450,6 +459,14 @@ async def test_vacation_api_crud_and_validation(
     assert res_update.status_code == 200
     assert res_update.json()["name"] == "Большие осенние каникулы"
 
+    for payload in ({"name": None}, {"start_date": None}, {"end_date": None}):
+        res_null = await client.put(
+            f"/api/v1/vacations/{vac_id}",
+            headers=auth_headers,
+            json=payload,
+        )
+        assert res_null.status_code == 422, payload
+
     # 7. Non-admin cannot delete
     res_del_forbidden = await client.delete(
         f"/api/v1/vacations/{vac_id}",
@@ -792,3 +809,55 @@ async def test_clone_lesson_api(
     assert hw_subs == {"1", "2"}
     hw_lesson_ids = {h["lesson_id"] for h in hw_for_slot}
     assert hw_lesson_ids == {whole_id, cloned_lesson_id}
+
+
+@pytest.mark.asyncio
+async def test_update_lesson_api_syncs_attached_homework(
+    client: AsyncClient,
+    auth_headers: dict,
+    test_subject: Subject,
+    db_session,
+):
+    other = Subject(name="Геометрия")
+    lesson = Lesson(
+        subject_id=test_subject.id,
+        day_of_week=1,
+        lesson_number=1,
+        start_time="08:00",
+        end_time="08:45",
+        week_type="ALL",
+    )
+    db_session.add_all([other, lesson])
+    await db_session.commit()
+    await db_session.refresh(other)
+    await db_session.refresh(lesson)
+
+    hw = Homework(
+        subject_id=test_subject.id,
+        lesson_id=lesson.id,
+        title="Привязанное ДЗ",
+        due_date=next_valid_due_date(2),
+    )
+    db_session.add(hw)
+    await db_session.commit()
+    await db_session.refresh(hw)
+
+    res_subgroup = await client.put(
+        f"/api/v1/schedule/{lesson.id}",
+        headers=auth_headers,
+        json={"subgroup": "1"},
+    )
+    assert res_subgroup.status_code == 200
+    await db_session.refresh(hw)
+    assert hw.lesson_id == lesson.id
+    assert hw.subgroup == "1"
+
+    res_subject = await client.put(
+        f"/api/v1/schedule/{lesson.id}",
+        headers=auth_headers,
+        json={"subject_id": other.id},
+    )
+    assert res_subject.status_code == 200
+    await db_session.refresh(hw)
+    assert hw.lesson_id is None
+    assert hw.subject_id == test_subject.id

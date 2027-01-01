@@ -8,6 +8,7 @@ from locus.api.deps import get_current_admin, get_current_user
 from locus.constants import WeekType
 from locus.database import get_db
 from locus.instance_settings import get_school_days, is_school_weekday
+from locus.models.homework import Homework
 from locus.models.lesson import Lesson
 from locus.models.subject import Subject
 from locus.models.user import User
@@ -212,8 +213,18 @@ async def update_lesson(
             detail=str(exc),
         )
 
+    old_subject_id = lesson.subject_id
+    old_day_of_week = lesson.day_of_week
     for key, val in update_dict.items():
         setattr(lesson, key, val)
+
+    # Keep homework in sync: changed subject/day detaches it; subgroup follows the lesson.
+    hw_res = await db.execute(select(Homework).where(Homework.lesson_id == lesson.id))
+    for hw in hw_res.scalars().all():
+        if lesson.subject_id != old_subject_id or lesson.day_of_week != old_day_of_week:
+            hw.lesson_id = None
+        else:
+            hw.subgroup = lesson.subgroup
 
     await db.commit()
     await db.refresh(lesson)

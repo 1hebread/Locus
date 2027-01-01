@@ -5,8 +5,24 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from locus.instance_settings import is_school_date
 from locus.models.homework import Homework
+from locus.models.lesson import Lesson
+from locus.models.subject import Subject
 
 LESSON_SLOT_TAKEN = "На этот урок уже записано домашнее задание на эту дату"
+LESSON_SUBJECT_MISMATCH = "Предмет задания не совпадает с предметом урока"
+HOMEWORK_TITLE_MAX_LENGTH = 200
+
+
+async def subject_has_subgroups(db: AsyncSession, subject: Subject) -> bool:
+    """Whether the subject is split into subgroups (teacher2 or subgroup lessons)."""
+    if subject.teacher2_name and subject.teacher2_name.strip():
+        return True
+    result = await db.execute(
+        select(Lesson.id)
+        .where(Lesson.subject_id == subject.id, Lesson.subgroup.is_not(None))
+        .limit(1)
+    )
+    return result.scalar_one_or_none() is not None
 
 
 def homework_date_error(value: date) -> str | None:

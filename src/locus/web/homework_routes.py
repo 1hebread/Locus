@@ -16,7 +16,14 @@ from locus.homework_audit import (
     log_homework_event,
     snapshot_changes,
 )
-from locus.homework_rules import LESSON_SLOT_TAKEN, homework_date_error, lesson_homework_exists
+from locus.homework_rules import (
+    HOMEWORK_TITLE_MAX_LENGTH,
+    LESSON_SLOT_TAKEN,
+    LESSON_SUBJECT_MISMATCH,
+    homework_date_error,
+    lesson_homework_exists,
+    subject_has_subgroups,
+)
 from locus.homework_status import attach_statuses, get_completion, set_status
 from locus.instance_settings import is_school_date, is_school_weekday, next_school_date
 from locus.lesson_suggestion import get_next_lesson_suggestion
@@ -211,6 +218,15 @@ async def create_homework_web(
     if date_error := homework_date_error(parsed_due_date):
         raise HTTPException(status_code=400, detail=date_error)
 
+    clean_title = title.strip()
+    if not clean_title:
+        raise HTTPException(status_code=400, detail="Текст задания не может быть пустым")
+    if len(clean_title) > HOMEWORK_TITLE_MAX_LENGTH:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Текст задания не должен превышать {HOMEWORK_TITLE_MAX_LENGTH} символов",
+        )
+
     subject = await db.get(Subject, subject_id)
     if not subject:
         raise HTTPException(status_code=404, detail="Предмет не найден")
@@ -241,9 +257,11 @@ async def create_homework_web(
         lesson = await db.get(Lesson, lesson_id)
         if not lesson or not is_school_weekday(lesson.day_of_week):
             raise HTTPException(status_code=404, detail="Урок не найден")
+        if lesson.subject_id != subject.id:
+            raise HTTPException(status_code=400, detail=LESSON_SUBJECT_MISMATCH)
         if resolved_subgroup is not None and lesson.subgroup is not None and str(resolved_subgroup) != str(lesson.subgroup):
             raise HTTPException(status_code=400, detail="Подгруппа задания не совпадает с подгруппой урока")
-        if subgroup is None and lesson.subgroup is not None:
+        if resolved_subgroup is None and lesson.subgroup is not None:
             resolved_subgroup = lesson.subgroup
 
     if not user_matches_subgroup(current_user, resolved_subgroup):
@@ -262,20 +280,13 @@ async def create_homework_web(
             detail=LESSON_SLOT_TAKEN,
         )
 
-    if resolved_subgroup is not None:
-        has_subgroups = bool(subject.teacher2_name and subject.teacher2_name.strip())
-        if not has_subgroups:
-            sub_lesson = await db.execute(
-                select(Lesson.id).where(Lesson.subject_id == subject.id, Lesson.subgroup.is_not(None)).limit(1)
-            )
-            has_subgroups = sub_lesson.scalar_one_or_none() is not None
-        if not has_subgroups:
-            resolved_subgroup = None
+    if resolved_subgroup is not None and not await subject_has_subgroups(db, subject):
+        resolved_subgroup = None
 
     hw = Homework(
         subject_id=subject_id,
         lesson_id=lesson_id if lesson_id else None,
-        title=title.strip(),
+        title=clean_title,
         due_date=parsed_due_date,
         subgroup=resolved_subgroup,
     )
@@ -293,7 +304,11 @@ async def create_homework_web(
         background, current_user, ACTION_CREATED, hw.id, hw.title, subject.name, hw.subgroup, hw.due_date
     )
 
-    target_url = return_url if return_url and return_url.startswith("/") else "/homework"
+    target_url = (
+        return_url
+        if return_url and return_url.startswith("/") and not return_url.startswith("//")
+        else "/homework"
+    )
     return RedirectResponse(url=target_url, status_code=status.HTTP_303_SEE_OTHER)
 
 

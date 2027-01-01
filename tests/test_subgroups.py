@@ -1104,6 +1104,155 @@ async def test_next_lesson_homework_for_both_subgroups_reuses_classwide_record(
 
 
 @pytest.mark.asyncio
+async def test_both_groups_homework_honors_status(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_headers: dict,
+    test_user: User,
+):
+    from locus.homework_status import get_completion
+
+    subject = Subject(name="Английский 5", teacher_name="Иванова", teacher2_name="Петрова")
+    db_session.add(subject)
+    await db_session.flush()
+    lesson1 = Lesson(
+        subject_id=subject.id,
+        day_of_week=4,
+        lesson_number=1,
+        start_time="08:30",
+        end_time="09:15",
+        week_type="ALL",
+        subgroup="1",
+    )
+    lesson2 = Lesson(
+        subject_id=subject.id,
+        day_of_week=4,
+        lesson_number=1,
+        start_time="08:30",
+        end_time="09:15",
+        week_type="ALL",
+        subgroup="2",
+    )
+    db_session.add_all([lesson1, lesson2])
+    await db_session.commit()
+    await db_session.refresh(lesson1)
+    await db_session.refresh(lesson2)
+
+    due = "2026-10-22"
+    first = await client.post(
+        f"/dashboard/lesson/{lesson1.id}/homework?date={due}&forward=true&both_groups=true",
+        data={"title": "Общее задание"},
+        headers=auth_headers,
+    )
+    assert first.status_code == 200
+    rows = (
+        await db_session.execute(
+            select(Homework).where(Homework.subject_id == subject.id, Homework.due_date == date(2026, 10, 22))
+        )
+    ).scalars().all()
+    assert len(rows) == 2
+    for row in rows:
+        completion = await get_completion(db_session, row.id, test_user.id)
+        assert completion is not None
+        assert completion.status == "TODO"
+
+    done = await client.post(
+        f"/dashboard/lesson/{lesson1.id}/homework?date={due}&both_groups=true",
+        data={"title": "Общее задание", "is_done": "true"},
+        headers=auth_headers,
+    )
+    assert done.status_code == 200
+    for row in rows:
+        completion = await get_completion(db_session, row.id, test_user.id)
+        assert completion is not None
+        assert completion.status == "DONE"
+
+    # Forwarding preserves an existing status instead of resetting it to TODO.
+    forwarded = await client.post(
+        f"/dashboard/lesson/{lesson1.id}/homework?date={due}&forward=true&both_groups=true",
+        data={"title": "Общее задание (новое)"},
+        headers=auth_headers,
+    )
+    assert forwarded.status_code == 200
+    for row in rows:
+        await db_session.refresh(row)
+        assert row.title == "Общее задание (новое)"
+        completion = await get_completion(db_session, row.id, test_user.id)
+        assert completion is not None
+        assert completion.status == "DONE"
+
+    # New records created with is_done get DONE as well.
+    due2 = "2026-10-29"
+    created_done = await client.post(
+        f"/dashboard/lesson/{lesson1.id}/homework?date={due2}&both_groups=true",
+        data={"title": "Новое общее", "is_done": "true"},
+        headers=auth_headers,
+    )
+    assert created_done.status_code == 200
+    rows2 = (
+        await db_session.execute(
+            select(Homework).where(Homework.subject_id == subject.id, Homework.due_date == date(2026, 10, 29))
+        )
+    ).scalars().all()
+    assert len(rows2) == 2
+    for row in rows2:
+        completion = await get_completion(db_session, row.id, test_user.id)
+        assert completion is not None
+        assert completion.status == "DONE"
+
+
+@pytest.mark.asyncio
+async def test_whole_class_lesson_modal_shows_own_subgroup_unassigned_homework(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    test_subject: Subject,
+):
+    student = User(
+        username="modal_sub1",
+        hashed_password=hash_password("pass123"),
+        subgroup=1,
+        is_active=True,
+    )
+    lesson = Lesson(
+        subject_id=test_subject.id,
+        day_of_week=3,
+        lesson_number=1,
+        start_time="08:30",
+        end_time="09:15",
+    )
+    own_hw = Homework(
+        subject_id=test_subject.id,
+        title="Для первой подгруппы",
+        due_date=date(2026, 10, 21),
+        subgroup="1",
+    )
+    db_session.add_all([student, lesson, own_hw])
+    await db_session.commit()
+    other_hw = Homework(
+        subject_id=test_subject.id,
+        title="Для второй подгруппы",
+        due_date=date(2026, 10, 21),
+        subgroup="2",
+    )
+    db_session.add(other_hw)
+    await db_session.commit()
+    await db_session.refresh(student)
+    await db_session.refresh(lesson)
+
+    token = create_access_token({
+        "sub": str(student.id),
+        "pwd": get_password_fingerprint(student.hashed_password),
+    })
+    res = await client.get(
+        f"/dashboard/lesson/{lesson.id}/modal?date=2026-10-21",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    assert res.status_code == 200
+    assert "Для первой подгруппы" in res.text
+    assert "Для второй подгруппы" not in res.text
+
+
+@pytest.mark.asyncio
 async def test_subject_card_subgroup_badges_and_empty_divider(
     client: AsyncClient,
     db_session: AsyncSession,

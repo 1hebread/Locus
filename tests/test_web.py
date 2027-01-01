@@ -213,7 +213,7 @@ async def test_homework_page_hides_past_due_tasks(
         test_user,
         subject_id=test_subject.id,
         title="Будущая задача",
-        due_date=today + timedelta(days=2),
+        due_date=next_valid_due_date(2),
     )
 
     res = await client.get("/homework")
@@ -1957,3 +1957,80 @@ async def test_dashboard_shows_configured_school_days(
     assert res_seven_day.status_code == 200
     assert 'data-day-tab="2026-11-01"' in res_seven_day.text
     assert 'id="desktop-day-pane-2026-11-01"' in res_seven_day.text
+
+
+@pytest.mark.asyncio
+async def test_dashboard_homework_save_rejects_cross_subject_and_slot_conflict(
+    client: AsyncClient,
+    auth_token: str,
+    test_subject: Subject,
+    db_session,
+):
+    from datetime import date
+
+    from locus.config import get_settings
+    from locus.models.homework import Homework
+
+    client.cookies.set(get_settings().COOKIE_NAME, auth_token)
+    other = Subject(name="Геометрия")
+    lesson = Lesson(
+        subject_id=test_subject.id,
+        day_of_week=3,
+        lesson_number=1,
+        start_time="08:30",
+        end_time="09:15",
+    )
+    db_session.add_all([other, lesson])
+    await db_session.commit()
+    await db_session.refresh(other)
+    await db_session.refresh(lesson)
+
+    foreign_unassigned = Homework(
+        subject_id=other.id,
+        title="Чужой предмет",
+        due_date=date(2026, 10, 21),
+    )
+    db_session.add(foreign_unassigned)
+    await db_session.commit()
+    await db_session.refresh(foreign_unassigned)
+
+    res = await client.post(
+        f"/dashboard/lesson/{lesson.id}/homework?date=2026-10-21",
+        data={"hw_id": str(foreign_unassigned.id), "title": "Новое задание"},
+    )
+    assert res.status_code == 200
+    await db_session.refresh(foreign_unassigned)
+    assert foreign_unassigned.lesson_id is None
+    assert foreign_unassigned.title == "Чужой предмет"
+    created = (
+        await db_session.execute(
+            select(Homework).where(Homework.lesson_id == lesson.id)
+        )
+    ).scalar_one()
+    assert created.title == "Новое задание"
+
+    bound = Homework(
+        subject_id=test_subject.id,
+        lesson_id=lesson.id,
+        title="Старое",
+        due_date=date(2026, 10, 28),
+    )
+    db_session.add(bound)
+    await db_session.commit()
+    unassigned = Homework(
+        subject_id=test_subject.id,
+        title="Незакреплённое",
+        due_date=date(2026, 10, 28),
+    )
+    db_session.add(unassigned)
+    await db_session.commit()
+    await db_session.refresh(unassigned)
+
+    conflict = await client.post(
+        f"/dashboard/lesson/{lesson.id}/homework?date=2026-10-28",
+        data={"hw_id": str(unassigned.id), "title": "Перенос"},
+    )
+    assert conflict.status_code == 409
+    await db_session.refresh(unassigned)
+    assert unassigned.lesson_id is None
+    assert unassigned.title == "Незакреплённое"

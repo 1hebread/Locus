@@ -473,3 +473,178 @@ async def test_duplicate_race_returns_conflict_not_500(
 
     raced = await client.post("/api/v1/homework", headers=auth_headers, json=payload)
     assert raced.status_code == 409
+
+
+@pytest.mark.asyncio
+async def test_homework_title_validation_and_redirect_safety(
+    client: AsyncClient,
+    auth_headers: dict,
+    auth_token: str,
+    test_subject: Subject,
+):
+    from locus.homework_rules import HOMEWORK_TITLE_MAX_LENGTH
+
+    due = next_valid_due_date(1).isoformat()
+
+    res_blank = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={"subject_id": test_subject.id, "title": "   ", "due_date": due},
+    )
+    assert res_blank.status_code == 422
+
+    res_create = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={"subject_id": test_subject.id, "title": "  Задание  ", "due_date": due},
+    )
+    assert res_create.status_code == 201
+    hw_id = res_create.json()["id"]
+    assert res_create.json()["title"] == "Задание"
+
+    res_padded = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={
+            "subject_id": test_subject.id,
+            "title": " " + "x" * HOMEWORK_TITLE_MAX_LENGTH + " ",
+            "due_date": due,
+        },
+    )
+    assert res_padded.status_code == 201
+    assert len(res_padded.json()["title"]) == HOMEWORK_TITLE_MAX_LENGTH
+
+    for payload in (
+        {"title": "   "},
+        {"title": None},
+        {"subject_id": None},
+        {"due_date": None},
+        {"status": None},
+    ):
+        res_bad = await client.put(
+            f"/api/v1/homework/{hw_id}", headers=auth_headers, json=payload
+        )
+        assert res_bad.status_code == 422, payload
+
+    client.cookies.set(settings.COOKIE_NAME, auth_token)
+    res_web_blank = await client.post(
+        "/homework",
+        data={"subject_id": test_subject.id, "title": "   ", "due_date": due},
+        follow_redirects=False,
+    )
+    assert res_web_blank.status_code == 400
+
+    res_web_long = await client.post(
+        "/homework",
+        data={
+            "subject_id": test_subject.id,
+            "title": "x" * (HOMEWORK_TITLE_MAX_LENGTH + 1),
+            "due_date": due,
+        },
+        follow_redirects=False,
+    )
+    assert res_web_long.status_code == 400
+
+    res_redirect = await client.post(
+        "/homework",
+        data={
+            "subject_id": test_subject.id,
+            "title": "Безопасный редирект",
+            "due_date": due,
+            "return_url": "//evil.example/phish",
+        },
+        follow_redirects=False,
+    )
+    assert res_redirect.status_code == 303
+    assert res_redirect.headers["location"] == "/homework"
+
+
+@pytest.mark.asyncio
+async def test_homework_lesson_must_belong_to_subject(
+    client: AsyncClient,
+    auth_headers: dict,
+    auth_token: str,
+    test_subject: Subject,
+    db_session,
+):
+    other = Subject(name="Геометрия")
+    db_session.add(other)
+    await db_session.flush()
+    other_lesson = Lesson(
+        subject_id=other.id,
+        day_of_week=1,
+        lesson_number=1,
+        start_time="08:00",
+        end_time="08:45",
+    )
+    db_session.add(other_lesson)
+    await db_session.commit()
+    await db_session.refresh(other_lesson)
+
+    due = next_valid_due_date(1).isoformat()
+    res_api = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={
+            "subject_id": test_subject.id,
+            "lesson_id": other_lesson.id,
+            "title": "Чужой урок",
+            "due_date": due,
+        },
+    )
+    assert res_api.status_code == 400
+    assert "не совпадает" in res_api.json()["detail"]
+
+    valid = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={"subject_id": test_subject.id, "title": "Задание", "due_date": due},
+    )
+    assert valid.status_code == 201
+    moved = await client.put(
+        f"/api/v1/homework/{valid.json()['id']}",
+        headers=auth_headers,
+        json={"lesson_id": other_lesson.id},
+    )
+    assert moved.status_code == 400
+
+    client.cookies.set(settings.COOKIE_NAME, auth_token)
+    res_web = await client.post(
+        "/homework",
+        data={
+            "subject_id": test_subject.id,
+            "lesson_id": other_lesson.id,
+            "title": "Чужой урок из формы",
+            "due_date": due,
+        },
+        follow_redirects=False,
+    )
+    assert res_web.status_code == 400
+
+    own_lesson = Lesson(
+        subject_id=test_subject.id,
+        day_of_week=2,
+        lesson_number=1,
+        start_time="08:00",
+        end_time="08:45",
+    )
+    db_session.add(own_lesson)
+    await db_session.commit()
+    await db_session.refresh(own_lesson)
+    attached = await client.post(
+        "/api/v1/homework",
+        headers=auth_headers,
+        json={
+            "subject_id": test_subject.id,
+            "lesson_id": own_lesson.id,
+            "title": "Привязанное",
+            "due_date": due,
+        },
+    )
+    assert attached.status_code == 201
+    res_switch = await client.put(
+        f"/api/v1/homework/{attached.json()['id']}",
+        headers=auth_headers,
+        json={"subject_id": other.id},
+    )
+    assert res_switch.status_code == 400

@@ -2,6 +2,7 @@ import logging
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy import delete, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from locus.api.deps import get_current_user_web
@@ -59,20 +60,30 @@ async def subscribe(
     subscription = await db.scalar(
         select(PushSubscription).where(PushSubscription.endpoint == data.endpoint)
     )
-    if subscription:
+    if subscription is None:
+        try:
+            async with db.begin_nested():
+                db.add(
+                    PushSubscription(
+                        user_id=current_user.id,
+                        endpoint=data.endpoint,
+                        p256dh=data.keys.p256dh,
+                        auth=data.keys.auth,
+                    )
+                )
+                await db.flush()
+        except IntegrityError:
+            # Another request inserted this endpoint first.
+            subscription = await db.scalar(
+                select(PushSubscription).where(PushSubscription.endpoint == data.endpoint)
+            )
+            if subscription is None:
+                raise
+    if subscription is not None:
         # The same browser may log in as another user: move the endpoint over
         subscription.user_id = current_user.id
         subscription.p256dh = data.keys.p256dh
         subscription.auth = data.keys.auth
-    else:
-        db.add(
-            PushSubscription(
-                user_id=current_user.id,
-                endpoint=data.endpoint,
-                p256dh=data.keys.p256dh,
-                auth=data.keys.auth,
-            )
-        )
     await db.commit()
     return {"ok": True}
 

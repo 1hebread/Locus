@@ -225,6 +225,54 @@ async def test_both_groups_homework_sends_push_per_subgroup(
     assert {payload["tag"] for _, payload in sent} == {f"hw-{row.id}" for row in rows}
 
 
+@pytest.mark.asyncio
+async def test_subscribe_race_updates_existing_endpoint(
+    client: AsyncClient,
+    db_session: AsyncSession,
+    auth_cookies: dict,
+    test_user: User,
+    monkeypatch,
+):
+    monkeypatch.setattr(push_routes, "push_enabled", lambda: True)
+    client.cookies.update(auth_cookies)
+
+    other = User(username="old_browser", hashed_password=hash_password("x"))
+    db_session.add(other)
+    await db_session.commit()
+    await db_session.refresh(other)
+    db_session.add(
+        PushSubscription(
+            user_id=other.id, endpoint=ENDPOINT, p256dh="old", auth="old-secret"
+        )
+    )
+    await db_session.commit()
+
+    real_scalar = db_session.scalar
+    calls = {"count": 0}
+
+    async def fake_scalar(statement, *args, **kwargs):
+        calls["count"] += 1
+        if calls["count"] == 1:
+            return None
+        return await real_scalar(statement, *args, **kwargs)
+
+    monkeypatch.setattr(db_session, "scalar", fake_scalar)
+
+    response = await client.post(
+        "/push/subscribe",
+        json={"endpoint": ENDPOINT, "keys": {"p256dh": "new", "auth": "new-secret"}},
+    )
+    assert response.status_code == 200
+
+    rows = list((await db_session.execute(select(PushSubscription))).scalars())
+    assert len(rows) == 1
+    assert (rows[0].user_id, rows[0].p256dh, rows[0].auth) == (
+        test_user.id,
+        "new",
+        "new-secret",
+    )
+
+
 def test_is_allowed_endpoint():
     assert push_module.is_allowed_endpoint("https://push.apple.com/v1/token") is True
     assert push_module.is_allowed_endpoint("https://web.push.apple.com/v1/token") is True
