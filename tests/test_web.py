@@ -29,6 +29,27 @@ async def test_pwa_manifest_and_static(client: AsyncClient):
 
 
 @pytest.mark.asyncio
+async def test_static_gzip_and_cache_headers(client: AsyncClient):
+    res = await client.get(
+        "/static/js/app.js",
+        headers={"Accept-Encoding": "gzip"},
+    )
+    assert res.status_code == 200
+    assert res.headers.get("Content-Encoding") == "gzip"
+    assert res.headers["Cache-Control"] == "no-cache, must-revalidate"
+
+    assert res.headers.get("ETag", "").startswith("W/")
+
+    versioned = await client.get("/static/js/app.js?v=123")
+    assert versioned.status_code == 200
+    assert versioned.headers["Cache-Control"] == "public, max-age=31536000, immutable"
+
+    missing = await client.get("/static/missing.js")
+    assert missing.status_code == 404
+    assert missing.headers["Cache-Control"] == "no-cache, must-revalidate"
+
+
+@pytest.mark.asyncio
 async def test_unauthenticated_redirect_to_login(client: AsyncClient):
     """Unauthenticated visitor trying to access dashboard should be redirected to /login."""
     res = await client.get("/", follow_redirects=False)
@@ -56,6 +77,7 @@ async def test_authenticated_dashboard(
     assert res.status_code == 200
     assert "Расписание на " in res.text
     assert "Locus" in res.text
+    assert re.search(r'/static/js/app\.js\?v=\d+', res.text)
 
 
 @pytest.mark.asyncio

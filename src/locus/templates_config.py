@@ -1,4 +1,6 @@
 from datetime import date
+from functools import lru_cache
+import hashlib
 from pathlib import Path
 from fastapi.templating import Jinja2Templates
 
@@ -39,10 +41,17 @@ templates.env.filters["subgroup_label"] = subgroup_label
 templates.env.filters["due_meta"] = due_meta
 
 
+@lru_cache(maxsize=64)
+def _file_version(rel_path: str, mtime_ns: int, size: int) -> int:
+    digest = hashlib.sha256((STATIC_DIR / rel_path).read_bytes()).digest()
+    return int.from_bytes(digest[:8], "big")
+
+
 def asset_version(rel_path: str) -> int:
-    """Cache-busting version based on the file modification time."""
+    """Cache-busting version based on file content, rehashed only when the file changes."""
     try:
-        return int((STATIC_DIR / rel_path).stat().st_mtime)
+        st = (STATIC_DIR / rel_path).stat()
+        return _file_version(rel_path, st.st_mtime_ns, st.st_size)
     except OSError:
         return 0
 

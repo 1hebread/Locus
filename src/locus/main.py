@@ -5,6 +5,7 @@ from urllib.parse import urlparse
 from fastapi import FastAPI, HTTPException, Request, Response, status
 from fastapi.exception_handlers import http_exception_handler
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import func, select
@@ -102,6 +103,7 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+app.add_middleware(GZipMiddleware, minimum_size=500)
 
 
 def _normalize_host(host_str: str, scheme: str) -> str:
@@ -205,10 +207,17 @@ async def security_headers(request: Request, call_next):
 
 @app.middleware("http")
 async def static_cache_headers(request: Request, call_next):
-    """Force browsers (notably iOS Safari/PWA) to revalidate static assets."""
+    """Cache versioned assets forever; make everything else revalidate."""
     response = await call_next(request)
     if request.url.path.startswith("/static/"):
-        response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        if response.status_code == 200 and request.query_params.get("v"):
+            response.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+        else:
+            response.headers["Cache-Control"] = "no-cache, must-revalidate"
+        if response.headers.get("Content-Encoding") == "gzip":
+            etag = response.headers.get("ETag")
+            if etag and not etag.startswith("W/"):
+                response.headers["ETag"] = f"W/{etag}"
         if request.url.path.endswith("/sw.js"):
             response.headers["Service-Worker-Allowed"] = "/"
     return response

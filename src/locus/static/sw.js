@@ -1,5 +1,5 @@
 // Locus Service Worker for PWA
-const CACHE_NAME = 'locus-v1';
+const CACHE_NAME = 'locus-v2';
 const PRECACHE_URLS = [
   '/static/css/tailwind.css',
   '/static/css/app.css',
@@ -67,19 +67,34 @@ self.addEventListener('notificationclick', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
-  // Network-first for static assets with cache fallback.
-  // no-store bypasses the browser HTTP cache so a PWA never sticks to stale JS/CSS.
-  if (event.request.method === 'GET' && event.request.url.includes('/static/')) {
-    event.respondWith(
-      fetch(event.request, { cache: 'no-store' }).then((response) => {
+  if (event.request.method !== 'GET') return;
+  const url = new URL(event.request.url);
+  if (url.origin !== self.location.origin || !url.pathname.startsWith('/static/')) return;
+
+  // HTML references versioned assets (?v=), so the browser can keep them
+  // immutable: serve those from the SW cache first, everything else network-first.
+  const versioned = Boolean(url.searchParams.get('v'));
+  event.respondWith(
+    caches.match(event.request).then((cached) => {
+      if (versioned && cached) return cached;
+      return fetch(event.request).then((response) => {
         if (response && response.status === 200) {
           const clone = response.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+          caches.open(CACHE_NAME).then(async (cache) => {
+            if (versioned) {
+              const keys = await cache.keys();
+              await Promise.all(keys.filter((key) => {
+                const keyUrl = new URL(key.url);
+                return keyUrl.pathname === url.pathname
+                  && keyUrl.searchParams.has('v')
+                  && key.url !== event.request.url;
+              }).map((key) => cache.delete(key)));
+            }
+            await cache.put(event.request, clone);
+          });
         }
         return response;
-      }).catch(() => {
-        return caches.match(event.request, { ignoreSearch: true });
-      })
-    );
-  }
+      }).catch(() => cached || caches.match(event.request, { ignoreSearch: true }));
+    })
+  );
 });
