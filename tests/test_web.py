@@ -197,17 +197,22 @@ async def test_homework_page_hides_past_due_tasks(
     auth_token: str,
     test_subject: Subject,
     db_session,
+    monkeypatch,
 ):
     """The homework tab should only list tasks due today or later."""
-    from datetime import timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
 
     from locus.config import get_settings
-    from locus.constants import HomeworkStatus, get_current_date
+    from locus.constants import HomeworkStatus
 
     settings = get_settings()
     client.cookies.set(settings.COOKIE_NAME, auth_token)
 
-    today = get_current_date()
+    fixed_now = datetime(2026, 10, 21, 9, 0, tzinfo=ZoneInfo("Asia/Almaty"))
+    today = fixed_now.date()
+    monkeypatch.setattr("locus.web.homework_routes.get_current_datetime", lambda: fixed_now)
+    monkeypatch.setattr("locus.web.homework_routes.get_current_date", lambda: today)
     await add_homework(
         db_session,
         test_user,
@@ -235,7 +240,7 @@ async def test_homework_page_hides_past_due_tasks(
         test_user,
         subject_id=test_subject.id,
         title="Будущая задача",
-        due_date=next_valid_due_date(2),
+        due_date=today + timedelta(days=2),
     )
 
     res = await client.get("/homework")
@@ -338,18 +343,23 @@ async def test_homework_page_filter_counts_and_due_labels(
     auth_token: str,
     test_subject: Subject,
     db_session,
+    monkeypatch,
 ):
     """Filter chips show task counts and near due dates read as words."""
-    from datetime import timedelta
+    from datetime import datetime, timedelta
+    from zoneinfo import ZoneInfo
 
     from locus.config import get_settings
-    from locus.constants import HomeworkStatus, get_current_date
+    from locus.constants import HomeworkStatus
     from locus.templates_config import due_meta
 
     settings = get_settings()
     client.cookies.set(settings.COOKIE_NAME, auth_token)
 
-    today = get_current_date()
+    fixed_now = datetime(2026, 10, 21, 9, 0, tzinfo=ZoneInfo("Asia/Almaty"))
+    today = fixed_now.date()
+    monkeypatch.setattr("locus.web.homework_routes.get_current_datetime", lambda: fixed_now)
+    monkeypatch.setattr("locus.web.homework_routes.get_current_date", lambda: today)
     todo = await add_homework(
         db_session,
         test_user,
